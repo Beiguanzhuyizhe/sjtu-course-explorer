@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ..connectors.login import login_state, show_login
 from ..connectors.school import SourceError
+from ..connectors.seat_feed import SeatFeed
 from ..connectors.session import COMMUNITY, SCHOOL, open_session, origin
 from ..storage.store import Store
 
@@ -29,6 +30,7 @@ class Connection:
         self.store = store
         self.profile = store.folder / "session"
         self.ctx: BrowserContext | None = None
+        self.seats = SeatFeed()
         self.status = ConnectionStatus()
         self._task: asyncio.Task | None = None
         self._quit = asyncio.Event()
@@ -93,7 +95,7 @@ class Connection:
     async def _run(self):
         note = ""
         try:
-            async with open_session(self.profile) as ctx:
+            async with open_session(self.profile) as ctx, self.seats.watch(ctx):
                 self.ctx = ctx
                 await show_login(ctx)
                 while not self._quit.is_set() and ctx.pages:

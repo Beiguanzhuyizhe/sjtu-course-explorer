@@ -7,7 +7,9 @@ import pytest
 
 from explorer.connectors.progress import Roll
 from explorer.connectors.school import SourceError
-from explorer.domain.model import Listing, Review
+from explorer.connectors.seat_counts import Counts
+from explorer.connectors.seat_feed import SeatFeed
+from explorer.domain.model import Listing, Review, now
 from explorer.services import rosters
 from explorer.services import sync as jobs
 from explorer.services.workspace import list_courses
@@ -46,6 +48,8 @@ class School:
         self.current = [entry(TERM, "EX101", 6), general(TERM, 17)]
         self.past = [entry(PAST, "EX101", 58), general(PAST, 53)]
         self.autonomous = {}
+        self.pages = []
+        self.seats = SeatFeed()
         self.calls = []
         self.status = SimpleNamespace(community=True)
         self.ok = True
@@ -200,6 +204,37 @@ def test_visible_rows_update_only_exact_sections(setup):
         assert list_courses(store, TERM, ELECTIVE)[0].seats.free == 13
         await go(sync)
         assert list_courses(store, TERM, ELECTIVE)[0].seats.basis == "historical"
+
+    asyncio.run(run())
+
+
+def test_joined_capacity_used_in_both_sync_paths(setup, monkeypatch):
+    school, store, sync = setup
+    observed = now()
+    rows = [Counts(f"({TERM})-EX101-01", "EX101", "手工实验", 35, 40, observed)]
+
+    async def read(pages):
+        return rows
+
+    monkeypatch.setattr(school.seats, "read", read)
+
+    async def run():
+        result = await go(sync)
+        assert not result.error
+        a = list_courses(store, TERM, ELECTIVE)[0]
+        assert (a.seats.free, a.seats.basis) == (5, "calculated")
+        assert a.row.source == "自主选课 · 教学班详情" and a.row.observed == observed
+        assert a.seats.last_count == 58
+        assert list_courses(store, TERM, GENERAL)[0].seats.basis == "historical"
+
+        rows[:] = [Counts(f"({TERM})-EX101-01", "EX101", "手工实验", 40, 40, now())]
+        manual = await go(sync, "visible")
+        assert not manual.error and "1 个班" in manual.message
+        assert list_courses(store, TERM, ELECTIVE)[0].status == "full"
+        saved = store.pair(TERM, ELECTIVE)
+        rows.clear()
+        assert (await go(sync, "visible")).error
+        assert store.pair(TERM, ELECTIVE) == saved
 
     asyncio.run(run())
 

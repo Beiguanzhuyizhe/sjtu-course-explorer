@@ -7,13 +7,13 @@ The optional already-open-page mode does not click, fill or navigate at all.
 from __future__ import annotations
 
 import asyncio
-from urllib.parse import urlsplit
 
 from playwright.async_api import BrowserContext, Error, Frame, Page
 
 from ..domain.model import Kind, Snapshot, normalized
 from .catalog import KEYS, SECTION_TERM, clean_header, read_catalog, val
 from .school import SELECTION, verify_page
+from .seat_feed import on_selection
 from .session import navigate
 
 TABS = {
@@ -23,15 +23,6 @@ TABS = {
 SOURCE = "自主选课"
 SEAT_FIELDS = {"remaining", "capacity", "eligibility"}
 Tables = list[dict]
-
-
-def _on_selection(url: str) -> bool:
-    actual, expected = urlsplit(url), urlsplit(SELECTION)
-    return (actual.scheme, actual.netloc, actual.path) == (
-        expected.scheme,
-        expected.netloc,
-        expected.path,
-    )
 
 
 def selection_rows(
@@ -96,42 +87,79 @@ def selection_rows(
     return snap if snap.rows else None
 
 
-# Copy only allow-listed table columns. Use the table's own rows so nested
-# details never inherit a different parent's course, teacher or section.
+# Read both labelled columns and the portal's compact headcount cell. A visible
+# "已满" is authoritative even if the roster has fewer students than the limit.
+# Some portal pages replace Array methods, so use ordinary loops here.
 _TABLES = r"""keys=>{
     const out=[];
+    const compact=new Map();
     const clean=s=>s.replace(/[\ue000-\uf8ff\s↑↓▲▼:：*]/g,"");
     function visible(e){
-        return e.getClientRects().length>0 && getComputedStyle(e).visibility!=='hidden'
+        return e && e.getClientRects().length>0 && getComputedStyle(e).visibility!=='hidden'
             && !e.closest('[hidden],[aria-hidden=true]');
+    }
+    for (const cell of document.querySelectorAll('td.rsxx')) {
+        const tr=cell.closest('tr');
+        if (!visible(tr) || tr.querySelector('table') || tr.querySelectorAll('td.rsxx').length!==1)continue;
+        const ids=tr.querySelectorAll('a.showJc,a[onclick*="showJcInfo"]');
+        if (ids.length!==1 || !visible(ids[0]))continue;
+        const section=ids[0].textContent.trim();
+        const status=tr.querySelector(':scope > td.full');
+        const full=(visible(status) && clean(status.innerText)==='已满') ||
+            (visible(cell) && /^\s*已满/.test(cell.innerText));
+        if (!full && (!visible(cell) || visible(status)))continue;
+        const cap=cell.querySelector('.jxbrl')?.textContent.trim()||'';
+        const num=cell.querySelector('.jxbrs')?.textContent.trim()||'';
+        const limit=/^\d{1,5}$/.test(cap) && Number(cap)>0 ? cap : '';
+        if (!full && (!limit || !/^\d{1,5}$/.test(num)))continue;
+        // A masked headcount can be stale. Keep the timetable count when full.
+        compact.set(tr, [section, full?'':num, limit, full?'0':'','']);
     }
     function read(t,header){
         if(!header)return;
-        const labels=Array.from(header.cells,c=>clean(c.innerText));
-        const columns=labels.map((name,i)=>[name,i]).filter(([name])=>Object.hasOwn(keys,name));
-        if(!columns.some(([n])=>keys[n]==='section') ||
-            !columns.some(([n])=>['capacity','remaining','eligibility'].includes(keys[n])))return;
+        const heads=[],columns=[],fields=new Set();
+        for(const c of header.cells){
+            const name=clean(c.innerText);
+            if (!Object.hasOwn(keys,name))continue;
+            heads.push(name); columns.push(c.cellIndex); fields.add(keys[name]);
+        }
+        if(!fields.has('section') || !(fields.has('capacity') || fields.has('remaining') || fields.has('eligibility')))return;
         const rows=[];
         for(const body of t.tBodies)for(const tr of body.rows){
-            if(tr===header || !visible(tr) || tr.cells.length!==labels.length || tr.querySelector('table'))continue;
-            rows.push(columns.map(([,n])=>visible(tr.cells[n])?tr.cells[n].innerText.trim():''));
+            if(tr===header || !visible(tr) || tr.cells.length!==header.cells.length || tr.querySelector('table'))continue;
+            const row=[];
+            for(const n of columns)row.push(visible(tr.cells[n])?tr.cells[n].innerText.trim():'');
+            const counter=compact.get(tr);
+            if(counter){
+                for(let i=0;i<heads.length;i++){
+                    if(keys[heads[i]]==='eligibility')counter[4]=row[i];
+                    if(keys[heads[i]]==='remaining' && counter[3]!== '0' && /^\d{1,5}$/.test(row[i]))
+                        counter[3]=row[i];
+                }
+                continue;
+            }
+            rows.push(row);
         }
-        if(rows.length)out.push({heads:columns.map(([name])=>name),rows});
+        if(rows.length)out.push({heads,rows});
     }
     for(const t of document.querySelectorAll('table')){
         if(!visible(t)) continue;
         const external=t.classList.contains('ui-jqgrid-btable')?
           t.closest('.ui-jqgrid')?.querySelector('.ui-jqgrid-labels'):null;
         const header=external || (t.tHead?.rows.length?t.tHead.rows[t.tHead.rows.length-1]:null)
-          || Array.from(t.rows).find(r=>r.querySelector(':scope > th'));
+          || t.querySelector(':scope > tbody > tr > th')?.parentElement;
         read(t,header);
     }
+    if(compact.size)out.push({
+        heads:['教学班名称','已选人数','教学班容量','余量','是否可选'],
+        rows:[...compact.values()]
+    });
     return out;
 }"""
 
 
 async def read_tables(frame: Frame) -> Tables:
-    if not _on_selection(frame.url):
+    if not on_selection(frame.url):
         return []
     return await frame.evaluate(_TABLES, KEYS)
 
@@ -140,7 +168,7 @@ async def opened_tables(ctx: BrowserContext) -> Tables:
     result = []
     for pg in ctx.pages:
         for frame in pg.frames:
-            if not _on_selection(frame.url):
+            if not on_selection(frame.url):
                 continue
             try:
                 result.extend(await read_tables(frame))
@@ -154,7 +182,7 @@ async def _ready(page: Page):
         "()=>document.readyState!=='loading' && !window.jQuery?.active", timeout=22000
     )
     verify_page(page)
-    if not _on_selection(page.url):
+    if not on_selection(page.url):
         raise ValueError("当前页面不是自主选课查询，未读取余量。")
 
 

@@ -6,9 +6,10 @@ import os
 import pytest
 from playwright.async_api import Error, async_playwright
 
-from explorer.connectors.catalog import read_catalog
+from explorer.connectors.catalog import merge_updates, read_catalog
 from explorer.connectors.selection import opened_tables, selection_rows, visible_seats
 from explorer.connectors.session import channels
+from explorer.domain.seats import estimate
 
 
 @pytest.mark.skipif(
@@ -83,7 +84,51 @@ def test_autonomous_selection_table_is_read_only():
                 assert selection_rows(tables, term, "general") is None
                 tables[0]["rows"][0][1] = "乙老师"
                 assert selection_rows(tables, term, "general", base=base) is None
+                await check_compact_counts(ctx, page, base)
             finally:
                 await browser.close()
 
     asyncio.run(run())
+
+
+async def check_compact_counts(ctx, page, base):
+    """A filled flag may coexist with a hidden and stale head count."""
+    section = base.rows[0].section
+    base.rows[0].enrolled = 36
+    await page.set_content(f"""
+        <table><thead><tr><th>教学班名称</th><th>状态</th><th>人数</th>
+          <th>是否可选</th><th>余量</th></tr></thead><tbody>
+        <tr><td><a class="showJc">{section}</a></td>
+          <td class="full">已满</td>
+          <td class="rsxx" style="display:none"><span class="jxbrs">40</span>/
+            <span class="jxbrl">40</span></td><td>否</td><td></td></tr>
+        <tr hidden><td><a class="showJc">{section}</a></td><td class="full">已满</td>
+            <td class="rsxx"><span class="jxbrl">100</span></td></tr>
+        <tr><td>无班号</td>
+          <td class="rsxx"><span class="jxbrs">2</span>/<span class="jxbrl">4</span></td></tr>
+        </tbody></table>
+    """)
+    before = await page.content()
+    tables = await opened_tables(ctx)
+    assert await page.content() == before
+    assert tables[0]["rows"] == [[section, "", "40", "0", "否"]]
+    update = selection_rows(tables, base.term, base.kind, base=base)
+    result = merge_updates(base, update).rows[0]
+    assert (result.enrolled, result.capacity, result.eligibility) == (36, 40, "no")
+    assert estimate(result, []).free == 0
+    await page.evaluate("""() => {
+        document.querySelector('td.full').style.display='none';
+        const counter=document.querySelector('td.rsxx');
+        counter.style.display='';
+        counter.querySelector('.jxbrs').textContent='36';
+        counter.nextElementSibling.textContent='是';
+    }""")
+    tables = await opened_tables(ctx)
+    assert tables[0]["rows"] == [[section, "36", "40", "", "是"]]
+    live = selection_rows(tables, base.term, base.kind, base=base).rows[0]
+    assert estimate(live, []).free == 4
+    await page.evaluate(
+        "()=>document.querySelector('td.rsxx').parentElement.cells[4].textContent='1'"
+    )
+    live = selection_rows(await opened_tables(ctx), base.term, base.kind, base=base).rows[0]
+    assert estimate(live, []).free == 1 and live.eligibility == "yes"

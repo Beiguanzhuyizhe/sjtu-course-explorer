@@ -10,6 +10,7 @@ from playwright.async_api import Error
 from ..connectors.catalog import merge_updates
 from ..connectors.progress import Roll, progress_page, public_sections
 from ..connectors.school import Progress, SourceError, query_timetable
+from ..connectors.seat_counts import attach_counts
 from ..connectors.selection import opened_tables, selection_rows, visible_seats
 from ..connectors.session import reader
 from ..domain.model import Kind, Snapshot, Term, prior
@@ -92,10 +93,12 @@ async def refresh_catalogs(
     # Read the most time-sensitive figures last and match only within this term.
     await report("核对自主选课中的余量")
     tables = {}
+    counts = []
     try:
         async with reader(ctx) as pg:
             tables, note = await visible_seats(pg, kinds)
-            if note:
+            counts = await connection.seats.read([pg])
+            if note and not counts:
                 warn(note)
     except (Error, RuntimeError, ValueError):
         warn("自主选课页暂不可读，使用开课表和上年同期数据。")
@@ -110,9 +113,10 @@ async def refresh_catalogs(
             last_error = str(e)[:132]
             warn(last_error)
             continue
-        if tables.get(kind):
+        if tables.get(kind) or counts:
             try:
-                extra = selection_rows(tables[kind], term, kind, base=current)
+                shown = selection_rows(tables.get(kind, []), term, kind, base=current)
+                extra = attach_counts(current, shown, counts)
                 if extra:
                     current = merge_updates(current, extra)
                     warn(f"自主选课核对了 {len(extra.rows)} 个班，未匹配班级仍按开课表计算。")
@@ -129,16 +133,19 @@ async def refresh_catalogs(
 
 
 async def update_opened(connection: Connection, store: Store, term: Term, kinds: list[Kind]):
-    tables = await opened_tables(connection.require(school=True))
-    if not tables:
-        raise SourceError("请在专用窗口打开自主选课，查询并展开含完整教学班号和余量的表格。")
+    ctx = connection.require(school=True)
+    tables = await opened_tables(ctx)
+    counts = await connection.seats.read(ctx.pages)
+    if not tables and not counts:
+        raise SourceError("请在专用窗口打开自主选课，点查询、展开教学班，再于两分钟内核对。")
     changes = []
     count = 0
     for kind in kinds:
         pair = store.pair(term, kind)
         if not pair:
             continue
-        extra = selection_rows(tables, term, kind, base=pair.current)
+        shown = selection_rows(tables, term, kind, base=pair.current)
+        extra = attach_counts(pair.current, shown, counts)
         if not extra:
             continue
         fresh = merge_updates(pair.current, extra)
