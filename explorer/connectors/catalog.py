@@ -126,7 +126,7 @@ def detect_kind(row: Mapping[str, str], *, scoped: Kind | None = None) -> Kind |
 
 
 def _teacher(s: str) -> str:
-    clean = re.sub(r"^\s*\d+\s*[|/]\s*", "", s)
+    clean = re.sub(r"^\s*[A-Za-z]*\d{3,}\s*[|/]\s*", "", s)
     return re.split(r"[/\[（(【]", clean)[0].strip()
 
 

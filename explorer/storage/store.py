@@ -1,0 +1,151 @@
+"""Per-installation storage. Snapshots and comparisons are distinct, atomically written records."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel, Field
+
+from ..domain.advice import Pick
+from ..domain.interests import Preferences
+from ..domain.model import Kind, Listing, Record, Schedule, Snapshot, Term, now, prior
+
+
+class Profile(Record):
+    term: Term
+    schedule: Schedule
+    interests: Preferences = Field(default_factory=Preferences)
+    planned: list[Pick] = Field(default_factory=list)
+
+
+class SearchStatus(Record):
+    results: list[tuple[str, str, str]] = Field(default_factory=list)
+    observed: str = Field(default_factory=now)
+    complete: bool = False
+
+
+class Pair(Record):
+    current: Snapshot
+    history: Snapshot | None = None
+    rating_status: SearchStatus = Field(default_factory=SearchStatus)
+
+
+class Summary(Record):
+    points: list[str]
+    fingerprint: str
+
+
+class Owner(Record):
+    identity: str
+
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class Store:
+    """The application owns this directory. Never place it in the public static root."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder.resolve()
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.path = self.folder / "courses.db"
+        with self.connection() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS documents (
+                scope TEXT NOT NULL, name TEXT NOT NULL, value BLOB NOT NULL,
+                PRIMARY KEY (scope, name))""")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 1:
+                raise RuntimeError("此工作区由较新版本保存，请升级课海。")
+            db.execute("PRAGMA user_version=1")
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def _get(self, scope: str, name: str, typ: type[T]) -> T | None:
+        with self.connection() as db:
+            item = db.execute(
+                "SELECT value FROM documents WHERE scope=? AND name=?", (scope, name)
+            ).fetchone()
+        return typ.model_validate_json(item[0]) if item else None
+
+    def _write(self, items: Iterable[tuple[str, str, BaseModel]]):
+        with self.connection() as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO documents VALUES (?,?,?)",
+                ((scope, key, obj.model_dump_json().encode()) for scope, key, obj in items),
+            )
+
+    def terms(self) -> list[str]:
+        with self.connection() as db:
+            return [
+                s
+                for (s,) in db.execute(
+                    "SELECT DISTINCT scope FROM documents WHERE scope LIKE '20__-20__-_' ORDER BY scope DESC"
+                )
+            ]
+
+    def profile(self, term: Term) -> Profile:
+        return self._get(term, "profile", Profile) or Profile(
+            term=term, schedule=Schedule(term=term)
+        )
+
+    def put_profile(self, p: Profile):
+        if p.term != p.schedule.term:
+            raise ValueError("课表与当前学期不符")
+        self._write([(p.term, "profile", p)])
+
+    def pair(self, term: Term, kind: Kind) -> Pair | None:
+        return self._get(term, kind, Pair)
+
+    def put_pair(self, pair: Pair):
+        cur, old = pair.current, pair.history
+        if old and (old.term != prior(cur.term) or old.kind != cur.kind):
+            raise ValueError("上年同期的学期或课程性质不匹配")
+        self._write([(cur.term, cur.kind, pair)])
+
+    def save_listings(self, items: Iterable[Listing]):
+        items = list(items)
+        if items:
+            self._write(("ratings", str(x.id), x) for x in items)
+
+    def listings(self) -> list[Listing]:
+        with self.connection() as db:
+            return [
+                Listing.model_validate_json(s)
+                for (s,) in db.execute("SELECT value FROM documents WHERE scope='ratings'")
+            ]
+
+    def owner(self) -> str:
+        identity = self._get("local", "owner", Owner)
+        return identity.identity if identity else ""
+
+    def bind(self, identity: str):
+        if identity and self.owner() and self.owner() != identity:
+            raise ValueError("当前教务账号与本机记录不符，请先切换用户。")
+        if identity:
+            self._write([("local", "owner", Owner(identity=identity))])
+
+    def summary(self, key: str) -> Summary | None:
+        return self._get("digest", key, Summary)
+
+    def save_summary(self, key: str, data: Summary):
+        self._write([("digest", key, data)])
+
+    def clear_term(self, term: Term):
+        with self.connection() as db:
+            db.execute("DELETE FROM documents WHERE scope=?", (term,))
+
+    def clear(self):
+        with self.connection() as db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("DELETE FROM documents")
