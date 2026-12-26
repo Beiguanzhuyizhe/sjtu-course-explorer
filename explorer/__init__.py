@@ -1,0 +1,1 @@
+"""Local SJTU course explorer."""
