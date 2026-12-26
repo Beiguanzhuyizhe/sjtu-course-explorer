@@ -99,7 +99,9 @@ def browser_ctx(localhost):
 
 
 def catalog(term, kind):
-    rows = ["课程号,课程名称,教学班名称,任课教师,上课时间,选课人数,课程性质,通识课归属模块,学分"]
+    rows = [
+        "课程号,课程名称,教学班名称,任课教师,上课时间,选课人数,课程性质,通识课归属模块,学分,教学班容量,余量"
+    ]
     if kind == "elective":
         examples = [("造型艺术实践", "一", 1, ""), ("机器人实验", "二", 11, "")]
         examples.extend((f"课例{i:02d}", "三", 3, "") for i in range(26))
@@ -114,8 +116,9 @@ def catalog(term, kind):
     for i, (name, day, start, module) in enumerate(examples):
         code = ("EX" if kind == "elective" else "GE") + str(1200 + i)
         count = 52 if term == LAST else 17
+        evidence = {0: "30,2", 1: "20,"}.get(i, ",") if kind == "elective" and term == TERM else ","
         rows.append(
-            f"{code},{name},({term})-{code}-01,甲老师,星期{day}第{start}-{start + 1}节{{1-9周}},{count},{nature},{module},2"
+            f"{code},{name},({term})-{code}-01,甲老师,星期{day}第{start}-{start + 1}节{{1-9周}},{count},{nature},{module},2,{evidence}"
         )
     return "\n".join(rows).encode("utf8")
 
@@ -182,6 +185,21 @@ def test_ui_journey(browser_ctx, localhost):
     verify_width(pg)
     import_tables(pg, "elective")
     rows = pg.locator(".course-name")
+    expect(rows).to_have_count(28)
+    seat = pg.get_by_label("余量", exact=True)
+    seat.select_option("official")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("造型艺术实践")
+    seat.select_option("calculated")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("机器人实验")
+    expect(pg).to_have_url(re.compile("seat=calculated"))
+    pg.reload()
+    expect(rows).to_have_count(1)
+    expect(pg.locator(".remaining").last).to_contain_text("3 人")
+    seat.select_option("historical")
+    expect(rows).to_have_count(26)
+    seat.select_option("available")
     expect(rows).to_have_count(28)
     verify_width(pg)
     pg.get_by_label("搜索课程").fill("课例")

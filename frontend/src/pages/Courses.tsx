@@ -148,6 +148,11 @@ export function Courses() {
   ).length;
   const scopedCount = rows.filter((c) => inModule(c, f.module)).length;
   const noCurrentModule = kind === "general" && f.module && !scopedCount;
+  const noEvidence =
+    ["official", "calculated", "historical"].includes(f.seat) &&
+    !rows.some(
+      (item) => inModule(item, f.module) && item.seats.basis === f.seat,
+    );
   const keepModule = kind === "general" && !!f.module && scopedCount > 0;
   const change = (v: Partial<Filters>) =>
     setFilters((prev) => ({ ...prev, ...v }));
@@ -249,6 +254,8 @@ export function Courses() {
                 options={[
                   ["available", "有余量"],
                   ["official", "系统有余量"],
+                  ["calculated", "按容量有余"],
+                  ["historical", "往届估有余"],
                   ["uncertain", "待核实"],
                   ["full", "无余量"],
                   ["planned", "已试排"],
@@ -391,13 +398,19 @@ export function Courses() {
               heading={
                 noCurrentModule
                   ? "本学期没有归入“" + f.module + "”的常规模块班级"
-                  : "没有符合当前条件的班级"
+                  : noEvidence && f.seat === "official"
+                    ? "教务尚未给出这些班的可选余量"
+                    : noEvidence && f.seat === "calculated"
+                      ? "尚无可按容量核对的班级"
+                      : "没有符合当前条件的班级"
               }
               action={<ResetFilters keepModule={keepModule} />}
             >
               {noCurrentModule
                 ? "按教务现行归属筛选，带年份或专项的标签可在详情核对。"
-                : "可以放宽时间、余量或课程模块，查看具体原因。"}
+                : noEvidence && f.seat !== "historical"
+                  ? "选课开放后可在数据连接页核对。现在可以切回“有余量”查看往届估计。"
+                  : "可以放宽时间、余量或课程模块，查看具体原因。"}
             </Empty>
           )}
         </>

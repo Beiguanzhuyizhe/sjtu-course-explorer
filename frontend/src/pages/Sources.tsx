@@ -56,7 +56,9 @@ export function Sources() {
               >
                 核对已打开的选课页 <RefreshCw size={14} />
               </button>
-              <p>在专用窗口打开自主选课，展开教学班后点此更新该页余量。</p>
+              <p>
+                在专用窗口打开自主选课，点击查询并展开教学班。两分钟内回到这里核对人数和容量。
+              </p>
             </div>
           )}
           {tables.map((k) => {

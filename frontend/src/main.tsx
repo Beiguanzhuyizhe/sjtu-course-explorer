@@ -46,6 +46,21 @@ const isTerm = (t: string | null): t is string =>
   Number(t.slice(0, 4)) + 1 === Number(t.slice(5, 9));
 function linkedFilters(params: URLSearchParams, current: Filters): Filters {
   const next = { ...current };
+  const seat = params.get("seat");
+  if (
+    seat &&
+    [
+      "available",
+      "official",
+      "calculated",
+      "historical",
+      "uncertain",
+      "full",
+      "planned",
+      "all",
+    ].includes(seat)
+  )
+    next.seat = seat;
   const module = params.get("module");
   if (
     module !== null &&
@@ -210,10 +225,21 @@ function App() {
       return;
     const params = new URLSearchParams({ kind, term });
     if (route === "discover") params.set("mode", filters.interestMode);
-    else if (kind === "general") params.set("module", filters.module);
+    else {
+      if (kind === "general") params.set("module", filters.module);
+      if (filters.seat !== "available") params.set("seat", filters.seat);
+    }
     const hash = "#" + route + "?" + params;
     if (hash !== location.hash) history.replaceState(null, "", hash);
-  }, [route, where, kind, term, filters.module, filters.interestMode]);
+  }, [
+    route,
+    where,
+    kind,
+    term,
+    filters.module,
+    filters.interestMode,
+    filters.seat,
+  ]);
   useEffect(() => {
     document.title = "课海 · " + pages[route][1];
     const frame = requestAnimationFrame(() => {

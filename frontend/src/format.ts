@@ -147,17 +147,12 @@ export function filterItems(rows: Candidate[], f: Filters, interest = false) {
       )
         return false;
       if (
-        f.seat === "available" &&
-        (!(Number(item.seats.free) > 0) || r.eligibility === "no")
-      )
-        return false;
-      if (
-        f.seat === "official" &&
-        (!(Number(item.seats.free) > 0) ||
-          item.seats.basis !== "official" ||
-          r.eligibility === "no")
-      )
-        return false;
+        ["available", "official", "calculated", "historical"].includes(f.seat)
+      ) {
+        if (!(Number(item.seats.free) > 0) || r.eligibility === "no")
+          return false;
+        if (f.seat !== "available" && item.seats.basis !== f.seat) return false;
+      }
       if (
         f.seat === "uncertain" &&
         (item.seats.free === 0 ||
