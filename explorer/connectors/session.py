@@ -2,7 +2,7 @@
 
 import os
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -73,10 +73,11 @@ async def navigate(page: Page, url: str):
         raise RuntimeError(f"访问 {urlsplit(url).netloc} 失败，{detail}") from None
 
 
-async def open_login(context: BrowserContext):
-    school = context.pages[0] if context.pages else await context.new_page()
-    community = await context.new_page()
-    await navigate(community, COMMUNITY + "/course")
-    await navigate(school, PORTAL)
-    await school.bring_to_front()
-    return school, community
+@asynccontextmanager
+async def reader(ctx: BrowserContext):
+    page = await ctx.new_page()
+    try:
+        yield page
+    finally:
+        with suppress(Error):
+            await page.close()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..connectors.catalog import merge_updates, read_catalog
+from ..connectors.catalog import read_catalog
 from ..connectors.progress import Roll, crosswalk
 from ..domain.model import Kind, Section, Snapshot, normalized, prior
 from ..storage.store import Pair, SearchStatus, Store
@@ -37,21 +37,15 @@ def general_catalog(rows: list[dict], term: str):
     )
 
 
-def make_current(
-    kind: Kind, term: str, raw: list[dict], roll: Roll | None, selection: Snapshot | None
-) -> Snapshot:
+def make_current(kind: Kind, term: str, raw: list[dict], roll: Roll | None) -> Snapshot:
     if kind == "general":
         result = general_catalog(raw, term)
     elif roll and roll.term == term and roll.classes:
         result = crosswalk(roll, raw)
-    elif selection and selection.rows:
-        selection.complete = False
-        selection.warnings.append("未获取教学进度目录，仅显示自主选课当前返回的教学班。")
-        return selection
     else:
         raise ValueError("未获得本学期公共选修课目录。已保留原记录，可重新查询或导入通选课表。")
-    if selection:
-        result = merge_updates(result, selection)
+    if kind == "general" and not result.complete:
+        raise ValueError("通识开课表有教学班缺失必要字段，已保留本机记录。")
     if not result.rows:
         raise ValueError("教务没有返回本学期的课程记录。已保留原记录，请检查学期或稍后再试。")
     return result

@@ -48,6 +48,14 @@ class Connection:
         if self.ctx and self.ctx.pages:
             checked = await login_state(self.ctx)
             owner = self.store.owner()
+            if checked.school and not checked.marker:
+                self.status = ConnectionStatus(
+                    opened=True,
+                    community=checked.community and not self.status.mismatch,
+                    mismatch=self.status.mismatch,
+                    note="请保留有本人账号信息的教务首页，再发起同步。",
+                )
+                return
             if checked.school and checked.marker and not owner:
                 self.store.bind(checked.marker)
             mismatch = bool(owner and checked.school and owner != checked.marker)
@@ -60,6 +68,8 @@ class Connection:
             )
 
     async def open(self):
+        if self.status.mismatch:
+            raise SourceError("请先切换用户。")
         if self._task and not self._task.done():
             if self.ctx and not self.status.opening:
                 for site, ready in (

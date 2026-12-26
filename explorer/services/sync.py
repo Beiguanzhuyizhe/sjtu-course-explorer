@@ -3,27 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import suppress
 from typing import Literal
 
-from playwright.async_api import BrowserContext, Error
+from playwright.async_api import Error
 from pydantic import Field
 
 from ..connectors.community import Community
-from ..connectors.progress import progress_page, public_sections
-from ..connectors.school import SourceError, query_timetable
-from ..connectors.selection import visible_seats
-from ..domain.model import Kind, Record, Term, now, prior
+from ..connectors.school import SourceError
+from ..connectors.session import reader
+from ..domain.model import Kind, Record, Section, Term, now
 from ..domain.reviews import relevant
 from ..storage.store import SearchStatus, Store
-from .catalog import comparative_rows, make_current, replace_current, signature
+from .catalog import signature
 from .connection import Connection
+from .rosters import refresh_catalogs, update_opened
 
 
 class Request(Record):
     term: Term
     kinds: list[Kind] = Field(min_length=1, max_length=2)
-    mode: Literal["all", "numbers", "ratings", "resume"] = "all"
+    mode: Literal["all", "numbers", "ratings", "resume", "visible"] = "all"
 
 
 class Job(Record):
@@ -33,16 +33,6 @@ class Job(Record):
     warnings: list[str] = Field(default_factory=list)
     error: str = ""
     revision: int = 0
-
-
-@asynccontextmanager
-async def reader(ctx: BrowserContext):
-    page = await ctx.new_page()
-    try:
-        yield page
-    finally:
-        with suppress(Error):
-            await page.close()
 
 
 class Sync:
@@ -61,11 +51,12 @@ class Sync:
             self.job.warnings.append(text)
 
     def start(self, req: Request):
-        if self.job.running:
+        if self.job.running or self.review_lock.locked():
             raise ValueError("已有查询在进行中。")
         req.kinds = list(dict.fromkeys(req.kinds))
         self.connection.require(
-            school=req.mode in ("all", "numbers"), community=req.mode in ("resume", "ratings")
+            school=req.mode in ("all", "numbers", "visible"),
+            community=req.mode in ("resume", "ratings"),
         )
         self.job = Job(
             running=True, term=req.term, message="正在准备查询", revision=self.job.revision + 1
@@ -81,8 +72,21 @@ class Sync:
 
     async def run(self, req: Request):
         try:
+            if req.mode == "visible":
+                count = await update_opened(self.connection, self.store, req.term, req.kinds)
+                self.job.message = f"已从自主选课页面核对 {count} 个班，其余班级保持原记录。"
+                return
             if req.mode in ("all", "numbers"):
-                await self.numbers(req)
+                req.kinds = await refresh_catalogs(
+                    self.connection,
+                    self.store,
+                    req.term,
+                    req.kinds,
+                    reuse=req.mode == "numbers",
+                    report=self.message,
+                    warn=self.warn,
+                )
+                self.job.revision += 1
             if req.mode in ("all", "ratings", "resume"):
                 if self.connection.status.community:
                     await self.ratings(req)
@@ -103,72 +107,10 @@ class Sync:
         except (OSError, LookupError, TypeError):
             self.job.error = "本次查询未完成，保留了已核对的记录。"
         finally:
+            if self.job.error:
+                self.job.message = "查询未完成"
             self.job.running = False
             self.job.revision += 1
-
-    async def numbers(self, req: Request):
-        ctx = self.connection.require(school=True)
-        await self.message("核对自主选课中的余量")
-        seats = {}
-        try:
-            async with reader(ctx) as pg:
-                seats, note = await visible_seats(pg, req.term, req.kinds)
-                self.warn(note)
-        except (Error, RuntimeError, ValueError):
-            self.warn("自主选课页暂不可读，继续核对开课表。")
-        roll = None
-        if "elective" in req.kinds:
-            await self.message("核对教学进度中的公共选修课")
-            try:
-                page = await progress_page(ctx)
-                try:
-                    roll = await public_sections(page, req.term, self.message)
-                finally:
-                    with suppress(Error):
-                        await page.close()
-            except (SourceError, Error):
-                self.warn("未获取公共选修课目录。")
-        general_only = "elective" not in req.kinds
-        async with reader(ctx) as pg:
-            raw = await query_timetable(
-                pg, req.term, general_only=general_only, progress=self.message
-            )
-        past = []
-        if req.mode != "numbers" or any(
-            not (p := self.store.pair(req.term, k)) or not p.history for k in req.kinds
-        ):
-            try:
-                async with reader(ctx) as pg:
-                    past = await query_timetable(
-                        pg, prior(req.term), general_only=general_only, progress=self.message
-                    )
-                if not past:
-                    self.warn("上年同期没有可用数据。")
-            except (RuntimeError, Error):
-                self.warn("本次未取到上年同期数据。已有历史对照将保留。")
-        updated = 0
-        await self.connection.refresh()
-        self.connection.require(school=True)
-        for kind in req.kinds:
-            try:
-                current = make_current(kind, req.term, raw, roll, seats.get(kind))
-                previous = self.store.pair(req.term, kind)
-                history = (
-                    comparative_rows(current, past)
-                    if past
-                    else (previous.history if previous else None)
-                )
-                if not history:
-                    current.warnings.append("无上年同期数据，未作历史估算。")
-                replace_current(self.store, current, history)
-                self.job.revision += 1
-                updated += 1
-            except ValueError as e:
-                self.warn(str(e)[:132])
-        if not updated:
-            raise SourceError(
-                self.job.warnings[-1] if self.job.warnings else "本学期没有可用记录。"
-            )
 
     async def ratings(self, req: Request):
         ctx = self.connection.require(community=True)
@@ -191,9 +133,15 @@ class Sync:
                         await self.message(f"核对社区评分 {i} / {len(rows)}　{row.name}")
                         async with self.review_lock:
                             items = await client.match(row)
+                            self.connection.require(community=True)
                             for item in items:
                                 old = saved.get(item.id)
-                                if old and not item.reviews and old.count == item.count:
+                                if (
+                                    old
+                                    and not item.reviews
+                                    and old.count <= item.count
+                                    and (item.title, item.teacher) == (old.title, old.teacher)
+                                ):
                                     item.reviews = old.reviews
                             self.store.save_listings(items)
                         checked.add(key)
@@ -211,17 +159,39 @@ class Sync:
                     self.store.put_pair(pair)
                     self.job.revision += 1
 
-    async def read_reviews(self, row, force: bool = False):
+    async def read_reviews(self, row: Section, force: bool = False):
+        if not row.teacher:
+            raise ValueError("教务尚未提供任课教师，无法核对点评。")
+        if self.job.running or self.review_lock.locked():
+            raise ValueError("正在读取其他课程，请稍后重试。")
         ctx = self.connection.require(community=True)
         async with self.review_lock, reader(ctx) as page:
-            catalog = self.store.listings()
-            items = relevant(row, catalog)
+            catalog = self.store.listings(row.teacher)
+            known = relevant(row, catalog)
             client = Community(page)
-            if not items or force:
-                items = await client.match(row)
-                self.store.save_listings(items)
+            pair = self.store.pair(row.term, row.kind)
+            key = signature(row)
+            searched = bool(pair and key in pair.rating_status.results)
+            lookup = force or not known or not searched
+            items = await client.match(row) if lookup else known
+            if not items and known:
+                raise SourceError("本次没有找到原先的社区课程，已保留原有点评。")
+            # A failed second page or listing must not erase the previous reviews.
+            ready = []
             for item in items:
                 if item.count and (force or len(item.reviews) < item.count):
                     self.connection.require(community=True)
-                    result = await client.details(item)
-                    self.store.save_listings([result])
+                    item = await client.details(item)
+                    if len(item.reviews) < item.count:
+                        raise SourceError("社区点评尚未读取完整，请稍后重试。")
+                ready.append(item)
+            self.connection.require(community=True)
+            self.store.save_listings(ready)
+            if lookup and pair and not searched:
+                status = pair.rating_status
+                status.results.append(key)
+                status.observed = now()
+                status.complete = {signature(x) for x in pair.current.rows if x.teacher}.issubset(
+                    status.results
+                )
+                self.store.put_pair(pair)

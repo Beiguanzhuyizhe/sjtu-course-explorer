@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from dataclasses import dataclass
 
@@ -71,13 +70,4 @@ async def show_login(context: BrowserContext):
         pending.append(page)
     if pending and not pending[-1].is_closed():
         await pending[-1].bring_to_front()
-    return await login_state(context)
-
-
-async def wait_login(context: BrowserContext, seconds: int = 180):
-    for _ in range(seconds):
-        state = await login_state(context)
-        if (state.school and state.community) or not context.pages:
-            return state
-        await asyncio.sleep(1)
     return await login_state(context)

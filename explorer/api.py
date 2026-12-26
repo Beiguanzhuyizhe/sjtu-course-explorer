@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import re
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Error
 from pydantic import Field, SecretStr, ValidationError
 
-from .connectors.deepseek import AIError, DeepSeek
+from .connectors.deepseek import AIError, DeepSeek, configured_key
 from .connectors.files import MAX_BYTES, read_export
 from .connectors.pdf_schedule import parse_pdf
 from .connectors.school import SourceError
@@ -54,7 +54,7 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
     store = Store(folder)
     connection = Connection(store)
     syncing = Sync(store, connection)
-    ai = DeepSeek(os.environ.get("COURSE_TIDE_DEEPSEEK_KEY", ""))
+    ai = DeepSeek(configured_key())
     ai_lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -64,6 +64,7 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         await connection.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.instance = secrets.token_hex(12)
     app.state.store = store
     app.state.connection = connection
     app.state.sync = syncing
@@ -81,6 +82,11 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
                 "sec-fetch-site", "same-origin"
             ) not in ("same-origin", "none"):
                 return Response(status_code=403)
+            generation = req.headers.get("x-course-tide-generation")
+            if generation and generation != store.generation and req.url.path != "/api/status":
+                return JSONResponse(
+                    {"detail": "本机工作区已切换，请重新加载页面。"}, status_code=409
+                )
             if req.method != "GET":
                 length = req.headers.get("content-length", "")
                 limit = MAX_BYTES if req.url.path.endswith(("/import", "/pdf")) else 1024 * 1024
@@ -131,6 +137,9 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
     @app.get("/api/status")
     async def status():
         return {
+            "instance": app.state.instance,
+            "generation": store.generation,
+            "version": store.version,
             "connection": connection.status,
             "job": syncing.job,
             "ai": ai.enabled,
@@ -229,6 +238,7 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         scoped: bool = False,
     ):
         idle()
+        generation = store.generation
         if ext not in ("csv", "tsv", "xls", "xlsx"):
             raise ValueError("支持 XLS、XLSX、CSV 和 TSV")
         try:
@@ -245,6 +255,8 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         except Exception as exc:
             raise ValueError("开课表无法读取，请确认格式及表头。") from exc
         idle()
+        if generation != store.generation:
+            raise HTTPException(409, "工作区已切换，未导入课程。")
         import_snapshot(store, term, snapshot, previous)
         return overview(store, term)
 

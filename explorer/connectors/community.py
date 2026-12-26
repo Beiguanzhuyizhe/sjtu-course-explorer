@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Awaitable, Callable
 from urllib.parse import urlencode
 
 from playwright.async_api import Error, Page
@@ -14,7 +13,6 @@ from ..domain.reviews import relevant
 from .school import SourceError
 from .session import COMMUNITY, navigate, origin
 
-Progress = Callable[[str], Awaitable[None]]
 RESULTS = re.compile(r"共\s*([\d,]+)\s*门课程")
 CARD = 'main a[href^="/course/"]'
 NEXT = 'nav [aria-label="Go to next page"]'
@@ -83,7 +81,7 @@ async def _next(page: Page, selector: str, old_first: str) -> bool:
     return True
 
 
-async def cards(page: Page, progress: Progress | None = None) -> list[Listing]:
+async def cards(page: Page) -> list[Listing]:
     result = {}
     total = None
     while True:
@@ -105,31 +103,11 @@ async def cards(page: Page, progress: Progress | None = None) -> list[Listing]:
         for href, body in part:
             item = parse_card(href, body)
             result[item.id] = item
-        if progress:
-            await progress(f"社区课程 {len(result)} / {total}")
+
         if len(result) == total:
             return list(result.values())
         if len(result) <= old or not await _next(page, CARD, part[0][0]):
             raise SourceError(f"社区分页不完整，读取 {len(result)} / {total} 条。")
-
-
-async def elective_index(page: Page, progress: Progress | None = None):
-    await navigate(page, COMMUNITY + "/course")
-    await check_community(page)
-    await page.get_by_text("全部课程类别", exact=True).first.click()
-    option = page.get_by_role("option", name=re.compile(r"^通选\s*[\d,]*$"))
-    label = await option.inner_text()
-    count = re.search(r"[\d,]+", label)
-    await option.click()
-    if count:
-        await page.get_by_text(re.compile(rf"共\s*{count[0]}\s*门课程")).first.wait_for(
-            timeout=18000
-        )
-    else:
-        await page.wait_for_function(
-            """()=>/通选/.test(document.querySelector('main a[href^="/course/"]')?.innerText || '')"""
-        )
-    return await cards(page, progress)
 
 
 class Community:

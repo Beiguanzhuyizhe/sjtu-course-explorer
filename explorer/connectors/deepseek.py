@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -29,6 +30,19 @@ class NoRedirect(HTTPRedirectHandler):
 
 def anonymize(text: str) -> str:
     return CONTACT.sub("〔已隐去〕", text)
+
+
+def configured_key() -> str:
+    """Use only an explicit per-process setting. The current directory is never scanned."""
+    raw = os.environ.get("COURSE_TIDE_DEEPSEEK_KEY", "").strip()
+    path = os.environ.get("COURSE_TIDE_DEEPSEEK_KEY_FILE", "")
+    if not raw and path:
+        try:
+            with Path(path).open(encoding="utf-8-sig") as source:
+                raw = source.read(512).strip()
+        except (OSError, UnicodeError):
+            return ""
+    return raw if re.fullmatch(r"[A-Za-z0-9._-]{12,256}", raw) else ""
 
 
 class DeepSeek:

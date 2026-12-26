@@ -90,7 +90,7 @@ def summary_key(row: Section, focus: str, items):
 def detail(store: Store, term: Term, pick: Pick):
     row = get_section(store, term, pick)
     person = store.profile(term)
-    options = relevant(row, store.listings())
+    options = relevant(row, store.listings(row.teacher))
     focus = person.focus_for(pick.kind)
     info = digest(options, focus)
     key = summary_key(row, focus, options)
@@ -109,7 +109,11 @@ def detail(store: Store, term: Term, pick: Pick):
                 "when": x.when,
             }
             for x in pair.history.rows
-            if x.code == row.code and x.name == row.name
+            if normalized(x.name) == normalized(row.name)
+            and (
+                x.code == row.code
+                or (row.teacher and normalized(row.teacher) == normalized(x.teacher))
+            )
         ]
         if pair and pair.history
         else []

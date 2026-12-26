@@ -31,6 +31,8 @@ HEADERS = {
         "容量",
         "选课容量",
         "限选人数",
+        "教学班最大人数",
+        "教学班限选人数",
     ),
     "remaining": (
         "剩余名额",
@@ -40,6 +42,9 @@ HEADERS = {
         "可选余量",
         "余课容量",
         "剩余可选人数",
+        "教学班余量",
+        "余量(人)",
+        "余量（人）",
     ),
     "eligibility": ("是否可选", "本人可选"),
     "when": ("课程安排", "上课时间", "时间安排", "上课时间地点", "上课时间及地点", "课表时间"),
@@ -68,7 +73,16 @@ MODULES = {
     "工程科学与技术类": "工程",
     "工程技术": "工程",
 }
-ELECTIVE = {"通选", "通选课", "公共选修", "公共选修课", "公选", "公选课", "公共选修课程"}
+ELECTIVE = {
+    "通选",
+    "通选课",
+    "公共选修",
+    "公共选修课",
+    "公选",
+    "公选课",
+    "公共选修课程",
+    "通选课程",
+}
 GENERAL = {"通识", "通识课", "通识核心课", "通识教育核心课", "通识核心课程", "通识教育核心课程"}
 SECTION_TERM = re.compile(r"(?<!\d)(20\d\d)-(20\d\d)-([123])(?!\d)")
 
@@ -116,7 +130,20 @@ def detect_kind(row: Mapping[str, str], *, scoped: Kind | None = None) -> Kind |
         return "elective"
     if t & GENERAL or val(row, "general") in ("是", "1", "Y", "yes") or modules(val(row, "module")):
         return "general"
-    if any(t) and (t & {"主修课程", "任选课", "专业选修课", "必修课", "新生研讨课", "专业必修课"}):
+    if any(t) and (
+        t
+        & {
+            "主修课程",
+            "任选课",
+            "专业选修课",
+            "必修课",
+            "新生研讨课",
+            "专业必修课",
+            "个性化课程",
+            "专业核心课",
+            "实践必修课",
+        }
+    ):
         return None
     if val(row, "general") in ("否", "0", "N") and scoped == "general":
         return None
@@ -270,11 +297,21 @@ def merge_updates(base: Snapshot, fresh: Snapshot) -> Snapshot:
             for k in ("capacity", "enrolled", "remaining")
             if getattr(other, k) is not None
         }
-        if "enrolled" in updates and "remaining" not in updates:
+        if ("enrolled" in updates or "capacity" in updates) and "remaining" not in updates:
             updates["remaining"] = None
         if other.eligibility != "unknown":
             updates["eligibility"] = other.eligibility
-        if updates:
+        if not item.teacher and other.teacher:
+            updates["teacher"] = other.teacher
+        if not item.meetings and other.meetings:
+            updates.update(
+                when=other.when, meetings=other.meetings, time_uncertain=other.time_uncertain
+            )
+        if not item.location and other.location:
+            updates["location"] = other.location
+        if other.note and other.note not in item.note:
+            updates["note"] = "；".join(filter(None, (item.note, other.note)))
+        if any(key in updates for key in ("enrolled", "capacity", "remaining")):
             updates.update(source=other.source, observed=other.observed)
         result.append(item.model_copy(update=updates))
     result.extend(info.values())

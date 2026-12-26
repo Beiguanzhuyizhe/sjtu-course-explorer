@@ -131,6 +131,24 @@ def test_local_boundary(tmp_path):
     asyncio.run(run())
 
 
+def test_stale_tab_after_reset(tmp_path):
+    async def run():
+        async with client(create_app(tmp_path)) as http:
+            before = (await http.get("/api/status")).json()["generation"]
+            assert (await http.post("/api/reset")).status_code == 200
+            stale = {"X-Course-Tide-Generation": before}
+            after = (await http.get("/api/status", headers=stale)).json()["generation"]
+            assert before != after
+            assert (
+                await http.post("/api/interests?term=" + TERM, headers=stale, json={"text": "文学"})
+            ).status_code == 409
+            assert not (await http.get("/api/state?term=" + TERM)).json()["profile"]["interests"][
+                "text"
+            ]
+
+    asyncio.run(run())
+
+
 def test_deidentification():
     for s in ("person@sjtu.edu.cn", "123456789", "https://anywhere.example", "sk-1234567890ab"):
         assert s not in anonymize("备注" + s)

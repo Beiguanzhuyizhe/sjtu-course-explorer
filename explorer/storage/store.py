@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from ..domain.advice import Pick
 from ..domain.interests import Preferences
-from ..domain.model import Kind, Listing, Record, Schedule, Snapshot, Term, now, prior
+from ..domain.model import Kind, Listing, Record, Schedule, Snapshot, Term, normalized, now, prior
 from ..domain.reviews import Focus
 
 
@@ -56,6 +57,9 @@ class Store:
 
     def __init__(self, folder: Path):
         self.folder = folder.resolve()
+        self.generation = secrets.token_hex(8)
+        self.version = 0
+        self._ratings: dict[str, list[Listing]] | None = None
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.path = self.folder / "courses.db"
         with self.connection() as db:
@@ -90,6 +94,8 @@ class Store:
                 ((scope, key, obj.model_dump_json().encode()) for scope, key, obj in items),
             )
 
+        self.version += 1
+
     def terms(self) -> list[str]:
         with self.connection() as db:
             return [
@@ -122,13 +128,20 @@ class Store:
         items = list(items)
         if items:
             self._write(("ratings", str(x.id), x) for x in items)
+            self._ratings = None
 
-    def listings(self) -> list[Listing]:
-        with self.connection() as db:
-            return [
-                Listing.model_validate_json(s)
-                for (s,) in db.execute("SELECT value FROM documents WHERE scope='ratings'")
-            ]
+    def listings(self, teacher: str | None = None) -> list[Listing]:
+        """The single local writer invalidates this read model on every score change."""
+        if self._ratings is None:
+            index: dict[str, list[Listing]] = {}
+            with self.connection() as db:
+                for (value,) in db.execute("SELECT value FROM documents WHERE scope='ratings'"):
+                    item = Listing.model_validate_json(value)
+                    index.setdefault(normalized(item.teacher), []).append(item)
+            self._ratings = index
+        if teacher is None:
+            return [item for group in self._ratings.values() for item in group]
+        return list(self._ratings.get(normalized(teacher), ()))
 
     def owner(self) -> str:
         identity = self._get("local", "owner", Owner)
@@ -163,8 +176,12 @@ class Store:
     def clear_term(self, term: Term):
         with self.connection() as db:
             db.execute("DELETE FROM documents WHERE scope=?", (term,))
+        self.version += 1
 
     def clear(self):
         with self.connection() as db:
             db.execute("PRAGMA secure_delete=ON")
             db.execute("DELETE FROM documents")
+        self._ratings = None
+        self.generation = secrets.token_hex(8)
+        self.version += 1
