@@ -91,6 +91,25 @@ def _quality(entry: Excerpt, focus: Focus) -> float:
     )
 
 
+def evidence_sentence(source: list[Listing], focus: Focus) -> str:
+    """Return a whole, attributed sentence without turning one review into a consensus."""
+    priority = PREFERRED[focus]
+    choices = []
+    for listing in source:
+        if listing.relation not in ("exact", "legacy"):
+            continue
+        for review in listing.reviews:
+            for raw in re.split(r"(?<=[。！!?？])|\n+", review.text):
+                text = raw.strip()
+                if not 10 <= len(text) <= 94 or re.search(r"https?://|\d{7}", text):
+                    continue
+                matched = sum(bool(PATTERNS[k].search(text)) for k in priority)
+                if matched:
+                    score = (matched, listing.relation == "exact", min(len(text), 47))
+                    choices.append((score, text))
+    return max(choices)[1] if choices else ""
+
+
 def digest(options: list[Listing], focus: Focus = "learning") -> Digest:
     listings = [i for i in options if i.relation in ("exact", "legacy") and (i.count or i.reviews)]
     other = not listings

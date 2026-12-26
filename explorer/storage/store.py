@@ -13,13 +13,18 @@ from pydantic import BaseModel, Field
 from ..domain.advice import Pick
 from ..domain.interests import Preferences
 from ..domain.model import Kind, Listing, Record, Schedule, Snapshot, Term, now, prior
+from ..domain.reviews import Focus
 
 
 class Profile(Record):
     term: Term
     schedule: Schedule
     interests: Preferences = Field(default_factory=Preferences)
+    general_focus: Focus = "workload"
     planned: list[Pick] = Field(default_factory=list)
+
+    def focus_for(self, kind: Kind) -> Focus:
+        return self.general_focus if kind == "general" else self.interests.focus
 
 
 class SearchStatus(Record):
@@ -137,6 +142,20 @@ class Store:
 
     def summary(self, key: str) -> Summary | None:
         return self._get("digest", key, Summary)
+
+    def summaries(self, keys: Iterable[str]) -> dict[str, Summary]:
+        names = list(set(keys))
+        found = {}
+        with self.connection() as db:
+            for start in range(0, len(names), 400):
+                batch = names[start : start + 400]
+                placeholders = ",".join("?" for _ in batch)
+                rows = db.execute(
+                    f"SELECT name,value FROM documents WHERE scope='digest' AND name IN ({placeholders})",
+                    batch,
+                )
+                found.update({key: Summary.model_validate_json(value) for key, value in rows})
+        return found
 
     def save_summary(self, key: str, data: Summary):
         self._write([("digest", key, data)])

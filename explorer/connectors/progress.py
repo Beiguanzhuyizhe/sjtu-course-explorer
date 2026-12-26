@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from playwright.async_api import BrowserContext, Error, Page
 
 from ..domain.model import Section, Snapshot, check_term, normalized
-from .catalog import read_catalog
+from .catalog import number, read_catalog
 from .school import Progress, SourceError, record_count, select_term, verify_page, wait_grid
 from .session import SCHOOL, origin
 
@@ -45,15 +45,20 @@ class Roll:
     term: str
     classes: dict[str, str] = field(default_factory=dict)
     records: int = 0
+    credits: dict[str, float] = field(default_factory=dict)
 
     def add(self, data: list[list[str]]):
-        for year, part, nature, section, title in data:
+        for year, part, nature, section, title, *extra in data:
             if year + "-" + part != self.term or nature != "公共选修课":
                 raise SourceError("教学进度页返回了其他学期或类型的数据。")
             if not section or not title:
                 raise SourceError("教学进度中缺少教学班名称。")
             if section in self.classes and normalized(self.classes[section]) != normalized(title):
                 raise SourceError("教学进度中同一个班号对应多门课程。")
+            if extra and (points := number(extra[0], decimal=True)) is not None:
+                if section in self.credits and self.credits[section] != points:
+                    raise SourceError("教学进度中同一班号的学分不一致。")
+                self.credits[section] = points
             self.classes[section] = title
             self.records += 1
 
@@ -118,6 +123,8 @@ async def public_sections(page: Page, term: str, progress: Progress | None = Non
             keys = ["学年", "学期", "课程性质", "教学班", "课程名称"]
             if not set(keys).issubset(heads):
                 raise SourceError("教学进度页表头发生变化。")
+            if "学分" in heads:
+                keys.append("学分")
             data = await page.evaluate(
                 """cols=>{
                 const out=[];
@@ -176,6 +183,7 @@ def crosswalk(roll: Roll, raw: list[dict]) -> Snapshot:
                     code=code or "未知",
                     section=section,
                     name=name,
+                    credits=roll.credits.get(section),
                     source="教学进度 · 公共选修课",
                     time_uncertain=True,
                 )

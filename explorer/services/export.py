@@ -54,8 +54,8 @@ def to_csv(items: list[Candidate]) -> bytes:
             "教室",
             "单位",
             "当前已选",
-            "上期同师已选",
-            "上期班级",
+            "上年同期同师已选",
+            "上年同期班级",
             "容量或估容",
             "余量或估余",
             "依据",
@@ -71,6 +71,8 @@ def to_csv(items: list[Candidate]) -> bytes:
             "教务数据来源",
             "更新时间",
             "选课社区",
+            "开课表归属原文",
+            "兴趣依据",
         ]
     )
     for c in items:
@@ -110,6 +112,8 @@ def to_csv(items: list[Candidate]) -> bytes:
                     x.source,
                     x.observed,
                     url,
+                    x.module_labels,
+                    c.reason,
                 ],
             )
         )

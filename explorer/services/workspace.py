@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from hashlib import sha256
 
 from ..domain.advice import Pick, build_advice, planned_sections
-from ..domain.model import Kind, Section, Term
-from ..domain.reviews import digest, relevant
+from ..domain.model import Kind, Section, Term, normalized
+from ..domain.reviews import digest, evidence_sentence, relevant
 from ..storage.store import Store
 
 
@@ -20,15 +21,39 @@ def list_courses(store: Store, term: Term, kind: Kind):
     if not pair:
         return []
     person = store.profile(term)
-    return build_advice(
+    listings = store.listings()
+    courses = build_advice(
         pair.current,
         pair.history,
         person.schedule,
         plans(store, term),
         person.interests,
-        store.listings(),
+        listings,
         set(pair.rating_status.results),
     )
+    focus = person.focus_for(kind)
+    teachers = defaultdict(list)
+    for item in listings:
+        teachers[normalized(item.teacher)].append(item)
+    keys = {}
+    for candidate in courses:
+        if not candidate.tags:
+            continue
+        row = candidate.row
+        matches = relevant(row, teachers[normalized(row.teacher)])
+        source = [m for m in matches if m.relation != "teacher" and m.reviews]
+        if not source:
+            continue
+        keys[row.section] = summary_key(row, focus, matches)
+        sentence = evidence_sentence(source, focus)
+        if sentence:
+            candidate.reason = f"同课原评 · 「{sentence}」"
+    cached = store.summaries(keys.values())
+    for candidate in courses:
+        summary = cached.get(keys.get(candidate.row.section, ""))
+        if summary and summary.points:
+            candidate.reason = "点评摘要 · " + summary.points[0]
+    return courses
 
 
 def get_section(store: Store, term: Term, pick: Pick) -> Section:
@@ -66,7 +91,7 @@ def detail(store: Store, term: Term, pick: Pick):
     row = get_section(store, term, pick)
     person = store.profile(term)
     options = relevant(row, store.listings())
-    focus = person.interests.focus
+    focus = person.focus_for(pick.kind)
     info = digest(options, focus)
     key = summary_key(row, focus, options)
     cached = store.summary(key)

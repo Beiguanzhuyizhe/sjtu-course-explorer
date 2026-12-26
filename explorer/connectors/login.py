@@ -15,7 +15,7 @@ from .session import COMMUNITY, PORTAL, SCHOOL, navigate, origin
 class Login:
     school: bool = False
     community: bool = False
-    # For change detection inside the current session only. Not persisted or returned.
+    # Only a local change detector is persisted. Never expose it to the web UI.
     marker: str = ""
 
 

@@ -71,6 +71,7 @@ class Section(Record):
     teacher: str = Field(default="", max_length=120)
     team: list[str] = Field(default_factory=list)
     modules: list[Module] = Field(default_factory=list)
+    module_labels: str = ""
     department: str = ""
     credits: float | None = Field(default=None, ge=0, le=100)
     meetings: list[Meeting] = Field(default_factory=list)

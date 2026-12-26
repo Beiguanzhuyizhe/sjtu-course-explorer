@@ -13,11 +13,11 @@ from .reviews import Focus
 TOPICS = {
     "哲学": (
         "哲学 逻辑 思辨 哲思 哲人 伦理 思辩",
-        "哲学 哲思 思辨 思辩 阳明 朱子 诸子 宗教 逻辑 伦理 美学 PHIL",
+        "哲学 哲思 思辨 思辩 阳明 朱子 诸子 宗教 逻辑 伦理 美学 西方精神 PHIL",
     ),
     "美术": (
         "美术 绘画 画画 艺术 美学 视觉 造型 水彩 油画 画展 看画 读画",
-        "美术 绘画 美学 造型 油画 水彩 国画 中国画 雕塑 素描 摄影 版画 篆刻 书法 陶艺 视觉艺术 艺术史 艺术理论 造型艺术 文物鉴赏",
+        "美术 绘画 美学 造型 油画 水彩 国画 中国画 雕塑 素描 摄影 版画 篆刻 书法 陶艺 陶瓷 视觉艺术 艺术史 艺术理论 造型艺术 文物鉴赏",
     ),
     "演讲沟通": (
         "utjs 演讲 表达 沟通 辩论 演说 口才 说话",
@@ -33,7 +33,7 @@ TOPICS = {
     ),
     "工程实践": (
         "工程 动手 实践 实操 实做 创客 制作 手作 造东西 做东西 实物 做点东西 机器人",
-        "机器人 PCB 打印 实训 设计与制造 无人机 航拍 ROS 硬件 创客 创意设计 协作机器人 电路 工程实践 工程训练 轮式 智能制造 机械加工 造车 控制实践 实物制作 造型制作 项目制 实验探索 原型",
+        "机器人 PCB 打印 实训 设计与制造 无人机 航拍 ROS 硬件 创客 创意设计 协作机器人 电路 工程实践 工程训练 轮式 智能制造 机械加工 造车 控制实践 实物制作 造型制作 项目制 实验探索 原型 程序开发与实践 GPU设计 Simulink 具身智能 脑机接口器件",
     ),
     "音乐": (
         "音乐 乐器 唱歌 声乐 演奏",
@@ -114,6 +114,10 @@ def matches(section: Section, prefs: Preferences) -> list[str]:
     description = normalized(section.note)
 
     def hit(topic):
+        if topic == "演讲沟通" and re.search(r"演讲|上台发言|口语训练|书面表达|辩论", description):
+            return True
+        if topic == "文学" and "歌曲写作" in title:
+            return False
         words = TOPICS[topic][1].split() if topic in TOPICS else [topic]
         for token in words:
             term = normalized(token)
