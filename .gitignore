@@ -17,6 +17,10 @@
 *.pdf
 data/
 private/
+CourseTide-Local/
+local-instance.json
+.instance.lock
+session/
 .cache/
 .run/
 .playwright/

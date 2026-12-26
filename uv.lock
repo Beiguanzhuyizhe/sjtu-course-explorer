@@ -457,7 +457,6 @@ source = { virtual = "." }
 dependencies = [
     { name = "defusedxml" },
     { name = "fastapi" },
-    { name = "httpx" },
     { name = "openpyxl" },
     { name = "playwright" },
     { name = "pypdf" },
@@ -467,6 +466,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "pyinstaller" },
     { name = "pytest" },
     { name = "ruff" },
@@ -476,7 +476,6 @@ dev = [
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7,<1" },
     { name = "fastapi", specifier = ">=0.115,<1" },
-    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "openpyxl", specifier = ">=3.1,<4" },
     { name = "playwright", specifier = ">=1.52,<2" },
     { name = "pypdf", specifier = ">=5.5,<8" },
@@ -486,6 +485,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "pyinstaller", specifier = ">=6.12,<7" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "ruff", specifier = ">=0.9,<1" },
