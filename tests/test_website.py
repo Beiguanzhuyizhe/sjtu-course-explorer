@@ -1,0 +1,282 @@
+"""Run the real website in an empty private directory. No user files, secrets or external content.
+
+Set COURSE_TIDE_BROWSER_TESTS=1. Set COURSE_TIDE_ZIP to exercise an extracted release instead.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Error, expect, sync_playwright
+
+from explorer.connectors.session import channels
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("COURSE_TIDE_BROWSER_TESTS") != "1",
+    reason="requires a built website and a Chromium browser",
+)
+TERM = "2026-2027-2"
+LAST = "2025-2026-2"
+HEADERS = {"X-Course-Tide": "local"}
+
+
+def server_command(tmp_path: Path):
+    zip_path = os.getenv("COURSE_TIDE_ZIP")
+    if not zip_path:
+        return [sys.executable, "-m", "explorer"]
+    dest = tmp_path / "测试软件"
+    with zipfile.ZipFile(zip_path) as z:
+        for entry in z.infolist():
+            target = (dest / entry.filename).resolve()
+            assert target.is_relative_to((dest / "CourseTide").resolve())
+        z.extractall(dest)
+    return [str(dest / "CourseTide" / "CourseTide.exe")]
+
+
+@pytest.fixture(scope="module")
+def localhost(tmp_path_factory):
+    root = tmp_path_factory.mktemp("ui")
+    workspace = root / "临时用户"
+    args = [*server_command(root), "--no-browser", "--data-dir", str(workspace), "--port", "0"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COURSE_TIDE_")}
+    popen_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    with subprocess.Popen(args, env=env, creationflags=popen_flags) as server:
+        try:
+            address = workspace / "local-instance.json"
+            for _ in range(600):
+                assert server.poll() is None, "网站提前退出"
+                if address.is_file() and address.stat().st_size:
+                    break
+                time.sleep(0.05)
+            data = json.loads(address.read_text(encoding="ascii"))
+            local = "http://127.0.0.1:" + str(data["port"])
+            again = subprocess.run(
+                args,
+                timeout=15,
+                env=env,
+                capture_output=True,
+                creationflags=popen_flags,
+                check=True,
+            )
+            assert local.encode("ascii") in again.stdout
+            yield local
+        finally:
+            if server.poll() is None:
+                server.terminate()
+                server.wait(timeout=12)
+
+
+@pytest.fixture(scope="module")
+def browser_ctx(localhost):
+    with sync_playwright() as driver:
+        for channel in channels():
+            try:
+                browser = driver.chromium.launch(channel=channel, headless=True)
+                break
+            except Error:
+                pass
+        else:
+            pytest.fail("请安装 Edge 或 Chrome")
+        ctx = browser.new_context(
+            base_url=localhost, viewport={"width": 1366, "height": 820}, reduced_motion="reduce"
+        )
+        ctx.set_default_timeout(6000)
+        ctx.route(
+            "**/*",
+            lambda r: r.continue_() if r.request.url.startswith(localhost + "/") else r.abort(),
+        )
+        yield ctx
+        ctx.close()
+        browser.close()
+
+
+def catalog(term, kind):
+    rows = ["课程号,课程名称,教学班名称,任课教师,上课时间,选课人数,课程性质,通识课归属模块,学分"]
+    if kind == "elective":
+        examples = [("造型艺术实践", "一", 1, ""), ("机器人实验", "二", 11, "")]
+        examples.extend((f"课例{i:02d}", "三", 3, "") for i in range(26))
+        nature = "公共选修课"
+    else:
+        examples = [
+            ("星图绘制", "四", 3, "人文学科(2022)；自然科学"),
+            ("工坊", "五", 5, "工程科学与技术"),
+            ("版画", "五", 7, "艺术修养(2022)"),
+        ]
+        nature = "通识课"
+    for i, (name, day, start, module) in enumerate(examples):
+        code = ("EX" if kind == "elective" else "GE") + str(1200 + i)
+        count = 52 if term == LAST else 17
+        rows.append(
+            f"{code},{name},({term})-{code}-01,甲老师,星期{day}第{start}-{start + 1}节{{1-9周}},{count},{nature},{module},2"
+        )
+    return "\n".join(rows).encode("utf8")
+
+
+def button(element, label):
+    return element.get_by_role("button", name=label, exact=True)
+
+
+def navigate(pg, page):
+    pg.locator('nav a[href="#' + page + '"]').click()
+
+
+def import_tables(pg, kind):
+    for term in (TERM, LAST):
+        navigate(pg, "sources")
+        button(pg, "导入教务导出文件").click()
+        dialog = pg.get_by_role("dialog")
+        dialog.locator("select").nth(0).select_option(kind)
+        dialog.locator("select").nth(1).select_option("true" if term == LAST else "false")
+        dialog.locator("input[type=file]").set_input_files(
+            {"name": "开课表.csv", "mimeType": "text/csv", "buffer": catalog(term, kind)}
+        )
+        with pg.expect_response(re.compile("/api/import")) as response:
+            button(dialog, "导入").click()
+        assert response.value.ok, response.value.text()
+        expect(dialog).not_to_be_visible()
+        pg.wait_for_url("**/#courses*")
+    expect(pg.locator(".course-name").first).to_be_visible()
+
+
+def choose_term(pg, part):
+    dialog = pg.get_by_role("dialog")
+    button(pg, "切换学期").click()
+    dialog.locator("select").first.select_option("2026")
+    dialog.locator("select").last.select_option(part)
+    button(dialog, "切换学期").click()
+    expect(dialog).not_to_be_visible()
+
+
+def verify_width(pg):
+    for width in [360, 390, 768, 1024, 1440]:
+        pg.set_viewport_size({"width": width, "height": 820})
+        pg.evaluate("() => new Promise(ok => requestAnimationFrame(()=>requestAnimationFrame(ok)))")
+        assert pg.evaluate("document.documentElement.scrollWidth") <= width, (pg.url, width)
+
+
+def test_ui_journey(browser_ctx, localhost):
+    pg = browser_ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda exc: errors.append(str(exc)))
+    pg.on("response", lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None)
+
+    def api(url):
+        res = pg.request.get("/api/" + url, headers=HEADERS)
+        assert res.ok
+        return res.json()
+
+    assert not api("status")["ai"]
+    assert not api("state?term=" + TERM)["saved_terms"]
+    pg.goto("/#home?term=" + TERM)
+    button(pg, "连接教务系统").click()
+    expect(button(pg, "打开登录窗口")).to_be_visible()
+    button(pg, "关闭").click()
+    verify_width(pg)
+    import_tables(pg, "elective")
+    rows = pg.locator(".course-name")
+    expect(rows).to_have_count(28)
+    verify_width(pg)
+    pg.get_by_label("搜索课程").fill("课例")
+    expect(rows).to_have_count(26)
+    rows.last.scroll_into_view_if_needed()
+    before = pg.evaluate("window.scrollY")
+    assert before > 700
+    rows.last.click()
+    expect(pg.get_by_text("估余 38 人", exact=True)).to_be_visible()
+    expect(pg.get_by_role("link", name="社区搜索")).to_have_attribute(
+        "href", re.compile(r"^https://course\.sjtu\.plus/course\?")
+    )
+    verify_width(pg)
+    button(pg, "返回列表").click()
+    expect(rows).to_have_count(26)
+    pg.wait_for_function("s=>Math.abs(scrollY-s)<4", arg=before)
+    with pg.expect_download() as download:
+        button(pg, "导出当前清单").click()
+    lines = download.value.path().read_text(encoding="utf-8-sig").splitlines()
+    assert len(lines) == 27 and all("课例" in line for line in lines[1:])
+    button(pg, "重置筛选").click()
+    expect(rows).to_have_count(28)
+
+    navigate(pg, "discover")
+    interests = pg.get_by_label("兴趣描述")
+    interests.fill("美术")
+    button(pg, "寻找课程").click()
+    expect(pg.locator("article")).to_have_count(1)
+    expect(pg.locator("article")).to_contain_text("造型艺术实践")
+    verify_width(pg)
+    interests.fill("机器人")
+    button(pg, "重新匹配").click()
+    expect(pg.locator("article")).to_contain_text("机器人实验")
+    navigate(pg, "schedule")
+    button(pg, "手动添加").click()
+    pg.get_by_placeholder("例如，实验课").fill("个人实验")
+    pg.get_by_role("dialog").get_by_label("结束节").select_option("3")
+    button(pg, "保存时段").click()
+    expect(button(pg, "编辑 个人实验")).to_be_visible()
+    verify_width(pg)
+    navigate(pg, "courses")
+    expect(rows).to_have_count(27)
+    expect(button(pg, "造型艺术实践")).not_to_be_visible()
+    navigate(pg, "schedule")
+    expect(pg.locator(".calendar .event")).to_have_count(1)
+    button(pg, "查找周一第4节的课").click()
+    expect(pg.get_by_label("节次", exact=True)).to_have_value("4")
+    expect(rows).to_have_count(0)
+    navigate(pg, "schedule")
+    button(pg, "查找周二11至12节的课").click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("机器人实验")
+    button(pg, "加入试排 机器人实验").click()
+    expect(button(pg, "移出试排 机器人实验")).to_be_visible()
+    navigate(pg, "schedule")
+    expect(button(pg, "移出 机器人实验")).to_be_visible()
+    button(pg, "移出 机器人实验").click()
+    expect(button(pg, "移出 机器人实验")).not_to_be_visible()
+
+    import_tables(pg, "general")
+    expect(rows).to_have_count(3)
+    button(pg, "自科").click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("星图绘制")
+    button(pg, "查看本模块全部班级").click()
+    expect(rows).to_have_count(1)
+    button(pg, "工程").click()
+    button(pg, "工坊").click()
+    button(pg, "返回列表").click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("工坊")
+    button(pg, "艺术").click()
+    expect(rows).to_have_count(0)
+    choose_term(pg, "1")
+    expect(pg.get_by_text("还没有这学期的通识课")).to_be_visible()
+    assert not api("state?term=2026-2027-1")["profile"]["schedule"]["entries"]
+    choose_term(pg, "2")
+    expect(rows).to_have_count(3)
+    navigate(pg, "sources")
+    verify_width(pg)
+    second = browser_ctx.new_page()
+    second.goto("/#discover?kind=elective&term=" + TERM)
+    expect(second.get_by_label("兴趣描述")).to_have_value("机器人")
+    button(pg, "管理数据").click()
+    button(pg, "切换用户").click()
+    button(pg, "确定清除").click()
+    expect(button(pg, "连接教务系统")).to_be_visible()
+    expect(button(second, "连接教务系统")).to_be_visible(timeout=12000)
+    state = api("state?term=" + TERM)
+    assert (
+        not state["plans"]
+        and not state["saved_terms"]
+        and not state["profile"]["interests"]["text"]
+    )
+    assert not state["profile"]["schedule"]["entries"] and not state["tables"]
+    assert not errors, errors
+    second.close()
+    pg.close()

@@ -11,18 +11,11 @@ import {
 } from "lucide-react";
 import { useApp } from "../context";
 import { api } from "../api";
-import { days, period, span, termText, weeks } from "../format";
-import type { Commitment, Meeting, Schedule, Section } from "../types";
-import { initialFilters } from "../types";
+import { days, period, termText, weeks } from "../format";
+import type { Commitment, Schedule, Section } from "../types";
+import { range, intersects, type EventSlot } from "../calendar";
+import { Calendar } from "../components/Calendar";
 import { Alert, Modal, PageTitle } from "../components/Common";
-
-type EventSlot = Commitment & { planned?: boolean; owner?: Section };
-const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
-const intersects = (x: Meeting, y: Meeting) =>
-  x.day === y.day &&
-  x.start <= y.end &&
-  y.start <= x.end &&
-  x.weeks.some((w) => y.weeks.includes(w));
 
 function Editor({
   initial,
@@ -166,112 +159,6 @@ function Editor({
         </div>
       </form>
     </Modal>
-  );
-}
-
-function Calendar({
-  events,
-  week,
-  weekend,
-  preview,
-}: {
-  events: EventSlot[];
-  week: number;
-  weekend: boolean;
-  preview: boolean;
-}) {
-  const { setFilters, navigate, view } = useApp();
-  function findSlot(day: number, start: number) {
-    setFilters({
-      ...initialFilters,
-      day: String(day),
-      period: String(start),
-      week,
-    });
-    navigate("courses");
-  }
-  const maxPeriod = Math.max(14, ...events.map((e) => e.end));
-  const active = events.filter((e) => !week || e.weeks.includes(week));
-  return (
-    <div className="calendar-scroll">
-      <div className={"calendar " + (weekend ? "seven" : "five")}>
-        <div className="day-label" />
-        {days.slice(0, weekend ? 7 : 5).map((day) => (
-          <div className="day-label" key={day}>
-            {day}
-          </div>
-        ))}
-        {range(Math.ceil(maxPeriod / 2)).map((n) => {
-          const start = n * 2 - 1,
-            end = start + 1;
-          return (
-            <div key={n} className="calendar-row">
-              <div className="time">{span(start, end)}</div>
-              {range(weekend ? 7 : 5).map((day) => {
-                const group = active.filter(
-                  (e) => e.day === day && e.end >= start && e.start <= end,
-                );
-                return (
-                  <div key={day} className="cell">
-                    {!group.length && !preview && (
-                      <button
-                        className="slot-query"
-                        aria-label={
-                          "查找" + days[day - 1] + start + "至" + end + "节的课"
-                        }
-                        onClick={() => findSlot(day, start)}
-                      >
-                        <span>
-                          找课 <ArrowRight size={12} />
-                        </span>
-                      </button>
-                    )}
-                    {group.map((e, i) => {
-                      const overlaps = active.some(
-                        (other) =>
-                          other !== e &&
-                          intersects(e, other) &&
-                          Math.max(e.start, other.start) <= end &&
-                          Math.min(e.end, other.end) >= start,
-                      );
-                      return (
-                        <div
-                          className={
-                            "event " +
-                            (e.planned ? "trial " : "") +
-                            (overlaps ? "conflicted" : "")
-                          }
-                          key={i}
-                          title={period(e) + " · " + weeks(e.weeks)}
-                        >
-                          {e.owner && !preview ? (
-                            <button
-                              className="schedule-course"
-                              onClick={() => view({ row: e.owner! })}
-                            >
-                              {e.name}
-                            </button>
-                          ) : (
-                            <b>{e.name}</b>
-                          )}
-                          {(!week || e.start !== start || e.end !== end) && (
-                            <small>
-                              {span(e.start, e.end)} 节
-                              {week ? "" : " · " + weeks(e.weeks)}
-                            </small>
-                          )}
-                          {overlaps && <small>有冲突</small>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

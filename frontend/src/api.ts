@@ -9,7 +9,7 @@ import type {
   Session,
   SyncMode,
 } from "./types";
-const headers = { "X-Course-Tide": "local" };
+const headers: Record<string, string> = { "X-Course-Tide": "local" };
 async function request(path: string, init?: RequestInit) {
   const response = await fetch("/api/" + path, {
     ...init,
@@ -40,7 +40,11 @@ const file = <T>(path: string, data: File): Promise<T> =>
     headers: { "Content-Type": "application/octet-stream" },
   }).then((r) => r.json());
 export const api = {
-  status: () => get<Session>("status"),
+  async status() {
+    const session = await get<Session>("status");
+    headers["X-Course-Tide-Generation"] ??= session.generation;
+    return session;
+  },
   state: (term: string) => get<Overview>("state?term=" + term),
   courses: (term: string, kind: Kind) =>
     get<Candidate[]>("courses?term=" + term + "&kind=" + kind),

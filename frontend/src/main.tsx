@@ -48,8 +48,8 @@ function linkedFilters(params: URLSearchParams, current: Filters): Filters {
   const next = { ...current };
   const module = params.get("module");
   if (
-    module &&
-    ["艺术", "人文", "社科", "自科", "工程", "unlisted"].includes(module)
+    module !== null &&
+    ["", "艺术", "人文", "社科", "自科", "工程", "unlisted"].includes(module)
   )
     next.module = module;
   const interestMode = params.get("mode");
@@ -133,10 +133,21 @@ function App() {
       try {
         const s = await api.status();
         if (!active) return;
+        if (session && s.generation !== session.generation) {
+          sessionStorage.removeItem("term");
+          sessionStorage.removeItem("kind");
+          history.replaceState(null, "", location.pathname + "#home");
+          location.reload();
+          return;
+        }
         if (s.connection.mismatch) {
           data(null);
           update(s);
-        } else if (s.job.revision !== session?.job.revision || failure)
+        } else if (
+          s.job.revision !== session?.job.revision ||
+          (!s.job.running && s.version !== session?.version) ||
+          failure
+        )
           await refresh();
         else update(s);
       } catch (e) {
@@ -154,6 +165,8 @@ function App() {
       window.clearTimeout(timer);
     };
   }, [
+    session?.generation,
+    session?.version,
     session?.job.revision,
     session?.job.running,
     session?.connection.opening,
@@ -189,6 +202,18 @@ function App() {
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
+  useEffect(() => {
+    if (
+      (route !== "courses" && route !== "discover") ||
+      locationInfo().route !== route
+    )
+      return;
+    const params = new URLSearchParams({ kind, term });
+    if (route === "discover") params.set("mode", filters.interestMode);
+    else if (kind === "general") params.set("module", filters.module);
+    const hash = "#" + route + "?" + params;
+    if (hash !== location.hash) history.replaceState(null, "", hash);
+  }, [route, where, kind, term, filters.module, filters.interestMode]);
   useEffect(() => {
     document.title = "课海 · " + pages[route][1];
     const frame = requestAnimationFrame(() => {

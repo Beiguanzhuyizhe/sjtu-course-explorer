@@ -192,7 +192,7 @@ export function NoData() {
     </Empty>
   );
 }
-export function ResetFilters() {
+export function ResetFilters({ keepModule = false }: { keepModule?: boolean }) {
   const { setFilters } = useApp();
   return (
     <button
@@ -203,7 +203,7 @@ export function ResetFilters() {
           query: "",
           day: "",
           credit: "",
-          module: "",
+          module: keepModule ? x.module : "",
           seat: "all",
           period: "",
           week: 0,
@@ -212,7 +212,7 @@ export function ResetFilters() {
       }
     >
       <Undo2 size={15} />
-      查看全部班级
+      {keepModule ? "查看本模块全部班级" : "查看全部班级"}
     </button>
   );
 }

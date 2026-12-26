@@ -18,6 +18,7 @@ import {
   dateText,
   days,
   filterItems,
+  inModule,
   period,
   rating,
   restriction,
@@ -78,6 +79,7 @@ function CourseRow({ item }: { item: Candidate }) {
         <span className="meta">
           {shortSection(r.section)}
           {r.modules.length ? " · " + r.modules.join(" / ") : ""}
+          {r.enrolled !== null && " · 已选 " + r.enrolled + " 人"}
         </span>
         {item.conflicts.length > 0 && (
           <span className="caution">
@@ -144,11 +146,9 @@ export function Courses() {
   const withoutModule = rows.filter(
     (c) => c.row.kind === "general" && !c.row.modules.length,
   ).length;
-  const noCurrentModule =
-    kind === "general" &&
-    f.module &&
-    f.module !== "unlisted" &&
-    !rows.some((c) => c.row.modules.some((m) => m === f.module));
+  const scopedCount = rows.filter((c) => inModule(c, f.module)).length;
+  const noCurrentModule = kind === "general" && f.module && !scopedCount;
+  const keepModule = kind === "general" && !!f.module && scopedCount > 0;
   const change = (v: Partial<Filters>) =>
     setFilters((prev) => ({ ...prev, ...v }));
   const credits = Array.from(
@@ -159,12 +159,17 @@ export function Courses() {
   const periodCount = Math.max(
     7,
     ...rows.flatMap((c) => c.row.meetings.map((m) => Math.ceil(m.end / 2))),
-    Math.ceil(Number(f.period) / 2),
+    Math.ceil(Number(f.period.split("-")[0]) / 2),
   );
   const ranges: [string, string][] = Array.from(
     { length: periodCount },
-    (_, i) => [String(2 * i + 1), span(2 * i + 1, 2 * i + 2) + " 节"],
+    (_, i) => [
+      2 * i + 1 + "-" + (2 * i + 2),
+      span(2 * i + 1, 2 * i + 2) + " 节",
+    ],
   );
+  if (f.period && !f.period.includes("-"))
+    ranges.unshift([f.period, "第 " + f.period + " 节"]);
   const alt =
     f.seat === "available"
       ? filterItems(rows, {
@@ -261,7 +266,7 @@ export function Courses() {
             </div>
             <div className="tools right-tools">
               <span className="notice">
-                {selected.length} / {stats.count} 班　{dateText(stats.observed)}
+                {selected.length} / {scopedCount} 班　{dateText(stats.observed)}
               </span>
               <button
                 className="button"
@@ -320,7 +325,7 @@ export function Courses() {
               )}
             </div>
             <div>
-              <ResetFilters />
+              <ResetFilters keepModule={keepModule} />
               <button
                 onClick={() =>
                   change({
@@ -388,7 +393,7 @@ export function Courses() {
                   ? "本学期没有归入“" + f.module + "”的常规模块班级"
                   : "没有符合当前条件的班级"
               }
-              action={<ResetFilters />}
+              action={<ResetFilters keepModule={keepModule} />}
             >
               {noCurrentModule
                 ? "按教务现行归属筛选，带年份或专项的标签可在详情核对。"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, RefreshCw, LoaderCircle } from "lucide-react";
 import { api, errorText } from "../api";
 import { useApp } from "../context";
@@ -44,6 +44,7 @@ function Reviews({ item }: { item: Candidate }) {
     [loading, wait] = useState("");
   const pick: PickRef = { section: item.row.section, kind: item.row.kind };
   const identity = item.row.section;
+  const requested = useRef(false);
   useEffect(() => {
     let active = true;
     api
@@ -76,6 +77,30 @@ function Reviews({ item }: { item: Candidate }) {
       wait("");
     }
   }
+  useEffect(() => {
+    if (
+      requested.current ||
+      !data ||
+      loading ||
+      error ||
+      !item.row.teacher ||
+      !session.connection.community ||
+      session.job.running ||
+      (item.checked && data.known >= data.total)
+    )
+      return;
+    requested.current = true;
+    void load("reviews");
+  }, [
+    data,
+    loading,
+    error,
+    item.checked,
+    item.row.teacher,
+    session.connection.community,
+    session.job.running,
+  ]);
+
   return (
     <section className="panel review-panel">
       <div className="between flex review-top">
@@ -138,7 +163,7 @@ function Reviews({ item }: { item: Candidate }) {
                   用 DeepSeek 摘要 <ArrowUpRight size={13} />
                 </button>
               )}
-            {!loading && (
+            {!loading && item.row.teacher && (
               <button
                 disabled={session.job.running}
                 className="text-link"
@@ -157,7 +182,7 @@ function Reviews({ item }: { item: Candidate }) {
               </button>
             )}
           </div>
-          {!data.known && (
+          {!loading && !data.known && (
             <p className="empty-reviews">
               {!item.row.teacher
                 ? "教务开课表尚无此班教师，无法核对同师点评。"
@@ -212,7 +237,7 @@ function Reviews({ item }: { item: Candidate }) {
       )}
       {details && details.reference.length > 0 && (
         <details className="prior">
-          <summary>上年同课号的教学班　{details.reference.length}</summary>
+          <summary>上年同课的教学班　{details.reference.length}</summary>
           {details.reference.map((x) => (
             <p key={x.section}>
               {shortSection(x.section)}　{x.teacher}　{x.enrolled ?? "—"} 人　

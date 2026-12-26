@@ -3,7 +3,7 @@ export type Module = "艺术" | "人文" | "社科" | "自科" | "工程";
 export type Focus = "learning" | "workload" | "balanced";
 export type Route =
   "home" | "courses" | "discover" | "detail" | "schedule" | "sources";
-export type SyncMode = "all" | "numbers" | "ratings" | "resume";
+export type SyncMode = "all" | "numbers" | "ratings" | "resume" | "visible";
 export type Conditions =
   "available" | "full" | "conflict" | "uncertain" | "blocked";
 export type Basis = "official" | "calculated" | "historical" | "unknown";
@@ -101,6 +101,9 @@ export type Overview = {
   >;
 };
 export type Session = {
+  instance: string;
+  generation: string;
+  version: number;
   connection: {
     opened: boolean;
     opening: boolean;

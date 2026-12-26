@@ -110,15 +110,26 @@ export function restriction(note: string) {
     .split(/(?<=[。！；])/)
     .filter(
       (s) =>
-        !/不限|无先修|没有先修|无前置|没有前置/.test(s) &&
+        !/不限|不设[^。；]{0,16}先修|无先修|没有先修|无前置|没有前置/.test(s) &&
         /仅限|只限|不可选|不得选|不允许|不面向|不要选|禁止|除.{1,16}学院|先修课|预约制|需报名|需提前|限选|限.{1,16}年级|须具备|应具有|需要自带|需自备|选过.{1,30}可选/.test(
           s,
         ),
     );
   return clauses.join("");
 }
+export function inModule({ row }: Candidate, module: string) {
+  return (
+    !module ||
+    row.kind !== "general" ||
+    (module === "unlisted"
+      ? !row.modules.length
+      : row.modules.some((m) => m === module))
+  );
+}
+
 export function filterItems(rows: Candidate[], f: Filters, interest = false) {
   const q = f.query.toLocaleLowerCase().trim().split(/\s+/);
+  const [start, end = start] = f.period.split("-").map(Number);
   return rows
     .filter((item) => {
       const r = item.row;
@@ -128,14 +139,7 @@ export function filterItems(rows: Candidate[], f: Filters, interest = false) {
           (!f.topic || item.tags.includes(f.topic)) &&
           (f.interestMode === "all" || item.status === f.interestMode)
         );
-      if (
-        f.module &&
-        r.kind === "general" &&
-        (f.module === "unlisted"
-          ? r.modules.length > 0
-          : !r.modules.some((m) => m === f.module))
-      )
-        return false;
+      if (!inModule(item, f.module)) return false;
       if (
         f.compatible &&
         (item.conflicts.length ||
@@ -149,7 +153,9 @@ export function filterItems(rows: Candidate[], f: Filters, interest = false) {
         return false;
       if (
         f.seat === "official" &&
-        (!(Number(item.seats.free) > 0) || item.seats.basis !== "official")
+        (!(Number(item.seats.free) > 0) ||
+          item.seats.basis !== "official" ||
+          r.eligibility === "no")
       )
         return false;
       if (
@@ -168,8 +174,7 @@ export function filterItems(rows: Candidate[], f: Filters, interest = false) {
           (m) =>
             (!f.day || m.day === Number(f.day)) &&
             (!f.week || m.weeks.includes(f.week)) &&
-            (!f.period ||
-              (m.start <= Number(f.period) + 1 && m.end >= Number(f.period))),
+            (!f.period || (m.start <= end && m.end >= start)),
         )
       )
         return false;
