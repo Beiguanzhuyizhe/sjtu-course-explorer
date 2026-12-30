@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import os
 import socket
 import sys
@@ -23,6 +24,10 @@ def home() -> Path:
 
 
 def show(port: int, browser: bool, *, running=False):
+    # The frozen app can inherit an ANSI code page when stdout is a pipe.
+    # Preserve terminal settings, but always emit the redirected banner as UTF-8.
+    if isinstance(sys.stdout, io.TextIOWrapper) and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     url = f"http://127.0.0.1:{port}/"
     print(f"课海 · Course Tide  {url}", flush=True)
     if not running:

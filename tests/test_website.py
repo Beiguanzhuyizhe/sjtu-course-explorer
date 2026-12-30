@@ -61,12 +61,14 @@ def localhost(tmp_path_factory):
             again = subprocess.run(
                 args,
                 timeout=15,
-                env=env,
+                env={**env, "PYTHONIOENCODING": "cp1252"},
                 capture_output=True,
                 creationflags=popen_flags,
-                check=True,
+                check=False,
             )
+            assert again.returncode == 0, again.stderr.decode("utf8", errors="replace")
             assert local.encode("ascii") in again.stdout
+            assert "课海" in again.stdout.decode("utf8")
             yield local
         finally:
             if server.poll() is None:

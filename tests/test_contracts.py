@@ -56,3 +56,18 @@ def test_candidate_contract(case):
     assert (c.seats.free, c.seats.basis, c.status) == (case["free"], case["basis"], case["status"])
     line = next(csv.DictReader(io.StringIO(to_csv([c]).decode("utf-8-sig"))))
     assert line["余量或估余"] == ("" if c.seats.free is None else str(c.seats.free))
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_redirected_banner_uses_utf8(monkeypatch, running):
+    import sys
+
+    from explorer.__main__ import show
+
+    pipe = io.BytesIO()
+    output = io.TextIOWrapper(pipe, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", output)
+    show(12345, browser=False, running=running)
+    banner = pipe.getvalue().decode("utf8")
+    assert "课海" in banner and "http://127.0.0.1:12345/" in banner
+    assert ("Ctrl+C" in banner) is not running
