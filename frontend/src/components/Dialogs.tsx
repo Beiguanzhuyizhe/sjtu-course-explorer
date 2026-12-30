@@ -1,10 +1,11 @@
+import { ImportForm } from "./ImportForm";
 import { useState } from "react";
 import { ArrowRight, Check, ExternalLink, LoaderCircle } from "lucide-react";
 import { api, errorText } from "../api";
 import { useApp } from "../context";
 import type { DialogView } from "../context";
 import type { Kind, SyncMode } from "../types";
-import { kindName, refTerm, termText } from "../format";
+import { termText } from "../format";
 import { Alert, Modal } from "./Common";
 
 const titles = {
@@ -18,7 +19,6 @@ const titles = {
 export function Dialogs({ which }: { which: NonNullable<DialogView> }) {
   const {
     term,
-    kind,
     setKind,
     setTerm,
     modal,
@@ -33,10 +33,6 @@ export function Dialogs({ which }: { which: NonNullable<DialogView> }) {
     [error, setError] = useState("");
   const [year, choose] = useState(+term.slice(0, 4)),
     [part, semester] = useState(term.at(-1)!);
-  const [kindInput, category] = useState<Kind>(kind);
-  const [file, selectFile] = useState<File | null>(null),
-    [previous, setPrevious] = useState(false),
-    [scoped, setScoped] = useState(false);
   const [key, setKey] = useState(""),
     [clear, confirm] = useState("");
   const [scope, setScope] = useState<Kind | "both">("both");
@@ -275,67 +271,7 @@ export function Dialogs({ which }: { which: NonNullable<DialogView> }) {
           </div>
         </>
       )}
-      {which === "import" && (
-        <>
-          <p>
-            选择教务导出的 XLS、XLSX、CSV 或 TSV
-            文件。导入会替换所选学期和类别的对应开课表。
-          </p>
-          <label className="form-label">
-            类别
-            <select
-              value={kindInput}
-              onChange={(e) => category(e.target.value as Kind)}
-            >
-              <option value="elective">公选课</option>
-              <option value="general">通识课</option>
-            </select>
-          </label>
-          <label className="form-label">
-            对应学期
-            <select
-              value={String(previous)}
-              onChange={(e) => setPrevious(e.target.value === "true")}
-            >
-              <option value="false">本期 {term}</option>
-              <option value="true">上年对照 {refTerm(term)}</option>
-            </select>
-          </label>
-          <input
-            className="file"
-            type="file"
-            accept=".xlsx,.xls,.csv,.tsv"
-            onChange={(e) => selectFile(e.target.files?.[0] || null)}
-          />
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={scoped}
-              onChange={(e) => setScoped(e.target.checked)}
-            />
-            我确认文件全部为{kindName[kindInput]}，允许缺少类别列
-          </label>
-          <p className="meta">
-            至少包含课程号、课程名称、教学班名称或班号。可附任课教师、上课时间、选课人数、班容量或余量。
-          </p>
-          <div className="modal-actions">
-            <button
-              className="primary"
-              disabled={!file || busy || job.running}
-              onClick={() =>
-                file &&
-                act(async () => {
-                  await api.import(term, kindInput, file, previous, scoped);
-                  setKind(kindInput);
-                  navigate("courses");
-                }, "开课表已更新")
-              }
-            >
-              导入 <ArrowRight size={16} />
-            </button>
-          </div>
-        </>
-      )}
+      {which === "import" && <ImportForm key={term} />}
       {which === "storage" && (
         <>
           <p>

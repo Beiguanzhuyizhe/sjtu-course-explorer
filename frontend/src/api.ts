@@ -1,6 +1,7 @@
 import type {
   Candidate,
   Detail,
+  ImportPreview,
   Kind,
   Overview,
   PickRef,
@@ -39,6 +40,29 @@ const file = <T>(path: string, data: File): Promise<T> =>
     body: data,
     headers: { "Content-Type": "application/octet-stream" },
   }).then((r) => r.json());
+type ImportInput = {
+  term: string;
+  kind: Kind;
+  data: File;
+  previous: boolean;
+  scoped: boolean;
+};
+function importPath(
+  { term, kind, data, previous, scoped }: ImportInput,
+  options: Record<string, string>,
+) {
+  return (
+    "import?" +
+    new URLSearchParams({
+      term,
+      kind,
+      ext: data.name.split(".").pop()?.toLowerCase() || "",
+      previous: String(previous),
+      scoped: String(scoped),
+      ...options,
+    })
+  );
+}
 export const api = {
   async status() {
     const session = await get<Session>("status");
@@ -80,24 +104,10 @@ export const api = {
   pdf: (data: File) => file<Schedule>("schedule/pdf", data),
   schedule: (data: Schedule) =>
     post<Overview>("schedule?term=" + data.term, data),
-  import: (
-    term: string,
-    kind: Kind,
-    data: File,
-    previous: boolean,
-    scoped: boolean,
-  ) =>
-    file<Overview>(
-      "import?" +
-        new URLSearchParams({
-          term,
-          kind,
-          ext: data.name.split(".").pop()?.toLowerCase() || "",
-          previous: String(previous),
-          scoped: String(scoped),
-        }),
-      data,
-    ),
+  previewImport: (input: ImportInput) =>
+    file<ImportPreview>(importPath(input, { preview: "true" }), input.data),
+  import: (input: ImportInput, confirmation: string) =>
+    file<Overview>(importPath(input, { confirmation }), input.data),
   async export(term: string, kind: Kind, sections: string[]) {
     const res = await request("export?term=" + term + "&kind=" + kind, {
       method: "POST",

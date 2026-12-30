@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from hashlib import sha256
+
 from ..connectors.catalog import read_catalog
 from ..connectors.progress import Roll, crosswalk
 from ..domain.model import Kind, Section, Snapshot, normalized, prior
@@ -79,3 +82,49 @@ def import_snapshot(store: Store, term: str, snapshot: Snapshot, previous: bool)
     if term != snapshot.term:
         raise ValueError("开课表与选定学期不符")
     return replace_current(store, snapshot, pair.history if pair else None)
+
+
+def preview_import(
+    store: Store,
+    term: str,
+    snapshot: Snapshot,
+    previous: bool,
+    content: bytes,
+    scoped: bool,
+    ext: str,
+):
+    pair = store.pair(term, snapshot.kind)
+    if previous and not pair:
+        raise ValueError("请先导入目标学期的开课表。")
+    old = (pair.history if previous else pair.current) if pair else None
+    before = {row.section: row for row in old.rows} if old else {}
+    after = {row.section: row for row in snapshot.rows}
+    removed = sorted(before.keys() - after.keys())
+    affected = []
+    if not previous:
+        for pick in store.profile(term).planned:
+            if pick.kind != snapshot.kind:
+                continue
+            was = before.get(pick.section)
+            now = after.get(pick.section)
+            if (
+                was is None
+                or now is None
+                or any(
+                    getattr(was, k) != getattr(now, k)
+                    for k in ("name", "teacher", "code", "meetings", "time_uncertain")
+                )
+            ):
+                affected.append(pick.section)
+    # Recompute on confirmation. No uploaded contents or preview state is retained.
+    scope = [store.generation, store.version, term, snapshot.kind, previous, scoped, ext]
+    token = sha256(json.dumps(scope).encode() + content).hexdigest()
+    return {
+        "before": len(before),
+        "after": len(after),
+        "removed": removed,
+        "affected": affected,
+        "warnings": snapshot.warnings,
+        "confirm": bool(removed or affected or not snapshot.complete),
+        "token": token,
+    }

@@ -23,7 +23,7 @@ from .connectors.school import SourceError
 from .domain.advice import Pick
 from .domain.model import Kind, Record, Schedule, Term, now, prior
 from .services.ai import InterestInput, save_interests, summarize
-from .services.catalog import import_snapshot
+from .services.catalog import import_snapshot, preview_import
 from .services.connection import Connection
 from .services.export import to_csv
 from .services.sync import Request as SyncRequest
@@ -236,15 +236,18 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         ext: str,
         previous: bool = False,
         scoped: bool = False,
+        preview: bool = False,
+        confirmation: str | None = None,
     ):
         idle()
-        generation = store.generation
+        generation, version = store.generation, store.version
         if ext not in ("csv", "tsv", "xls", "xlsx"):
             raise ValueError("支持 XLS、XLSX、CSV 和 TSV")
         try:
+            content = await request.body()
             snapshot = await asyncio.to_thread(
                 read_export,
-                await request.body(),
+                content,
                 "catalog." + ext,
                 prior(term) if previous else term,
                 kind,
@@ -257,6 +260,18 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         idle()
         if generation != store.generation:
             raise HTTPException(409, "工作区已切换，未导入课程。")
+        if version != store.version:
+            raise HTTPException(409, "课程数据已更新，请重新预览。")
+        change = preview_import(store, term, snapshot, previous, content, scoped, ext)
+        if preview:
+            return change
+        if confirmation is not None and confirmation != change["token"]:
+            raise HTTPException(409, "预览已失效，请重新预览当前文件。")
+        if change["confirm"] and confirmation is None:
+            return JSONResponse(
+                {"detail": "导入会影响现有班级或含不完整记录，请先预览并确认。", "preview": change},
+                status_code=409,
+            )
         import_snapshot(store, term, snapshot, previous)
         return overview(store, term)
 

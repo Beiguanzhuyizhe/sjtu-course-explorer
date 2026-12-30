@@ -183,3 +183,13 @@ export const initialFilters: Filters = {
   interestMode: "available",
   topic: "",
 };
+
+export type ImportPreview = {
+  before: number;
+  after: number;
+  removed: string[];
+  affected: string[];
+  warnings: string[];
+  confirm: boolean;
+  token: string;
+};
