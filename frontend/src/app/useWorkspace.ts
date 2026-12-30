@@ -26,7 +26,7 @@ export function useWorkspace(term: string, kind: Kind) {
       }
       const [overview, rows] = await Promise.all([
         api.state(scope.term),
-        api.courses(scope.term, scope.kind),
+        api.courses(scope.term, scope.kind, status.version),
       ]);
       if (ticket !== stamp.current) return;
       if (overview.version !== status.version) {
@@ -51,17 +51,15 @@ export function useWorkspace(term: string, kind: Kind) {
       try {
         const s = await api.status();
         if (!active) return;
-        if (session && s.generation !== session.generation) {
-          sessionStorage.removeItem("term");
-          sessionStorage.removeItem("kind");
-          history.replaceState(null, "", location.pathname + "#home");
-          location.reload();
-          return;
-        }
         if (s.connection.mismatch) {
           data(null);
           update(s);
-        } else if (s.version !== session?.version || failure) await refresh();
+        } else if (
+          s.version !== session?.version ||
+          session?.connection.mismatch ||
+          failure
+        )
+          await refresh();
         else update(s);
       } catch (e) {
         if (active) fail(errorText(e));
@@ -78,10 +76,10 @@ export function useWorkspace(term: string, kind: Kind) {
       window.clearTimeout(timer);
     };
   }, [
-    session?.generation,
     session?.version,
     session?.job.running,
     session?.connection.opening,
+    session?.connection.mismatch,
     failure,
     refresh,
   ]);

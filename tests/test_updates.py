@@ -78,3 +78,28 @@ def test_empty_and_unmatched_numbers():
     row = merge_updates(base, patch("30")).rows[0]
     assert row.enrolled is None and row.remaining is None
     assert merge_updates(base, patch("40")).observed == base.observed
+
+
+def test_partial_capacity_below_enrollment_invalidates_history():
+    from explorer.domain.seats import estimate
+
+    old = Section(
+        term=TERM,
+        kind="general",
+        code="DEMO",
+        name="样本",
+        teacher="甲",
+        section=GROUP,
+        enrolled=36,
+    )
+    previous = old.model_copy(update={"term": "2025-2026-2", "enrolled": 59})
+    assert estimate(old, [previous]).free == 24
+    base = Snapshot(term=TERM, kind=old.kind, source="demo", rows=[old])
+    extra = selection_rows(
+        [{"heads": ["教学班名称", "教学班容量"], "rows": [[GROUP, "30"]]}],
+        TERM,
+        old.kind,
+        base=base,
+    )
+    row = merge_updates(base, extra).rows[0]
+    assert estimate(row, [previous]).free is None

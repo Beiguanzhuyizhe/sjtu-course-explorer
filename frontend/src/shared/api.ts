@@ -66,12 +66,22 @@ function importPath(
 export const api = {
   async status() {
     const session = await get<Session>("status");
-    headers["X-Course-Tide-Generation"] ??= session.generation;
+    const generation = (headers["X-Course-Tide-Generation"] ??=
+      session.generation);
+    if (session.generation !== generation) {
+      sessionStorage.removeItem("term");
+      sessionStorage.removeItem("kind");
+      history.replaceState(null, "", location.pathname + "#home");
+      location.reload();
+      throw new Error("工作区已切换，正在重新加载。");
+    }
     return session;
   },
   state: (term: string) => get<Overview>("state?term=" + term),
-  courses: (term: string, kind: Kind) =>
-    get<Candidate[]>("courses?term=" + term + "&kind=" + kind),
+  courses: (term: string, kind: Kind, version: number) =>
+    get<Candidate[]>(
+      "courses?term=" + term + "&kind=" + kind + "&version=" + version,
+    ),
   connect: () => post("connect"),
   disconnect: (forget = false) => post("disconnect?forget=" + forget),
   sync: (term: string, kinds: Kind[], mode: SyncMode) =>

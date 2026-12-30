@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState, useRef } from "react";
 import { ArrowRight } from "lucide-react";
 import { api, errorText } from "../shared/api";
 import { useApp } from "../shared/context";
@@ -6,7 +6,19 @@ import type { Kind, ImportPreview } from "../shared/types";
 import { kindName, refTerm } from "../shared/format";
 import { Alert } from "./Common";
 
-export function ImportForm() {
+export function ImportForm({
+  setWriting,
+}: {
+  setWriting: (active: boolean) => void;
+}) {
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const { term, kind, setKind, navigate, notice, refresh, session } = useApp();
   const [change, show] = useState<ImportPreview | null>(null),
     [error, fail] = useState(""),
@@ -27,11 +39,14 @@ export function ImportForm() {
     fail("");
     try {
       const diff = change ?? (await api.previewImport(input));
+      if (!mounted.current) return;
       if (diff.confirm && !change) {
         show(diff);
         return;
       }
+      setWriting(true);
       await api.import(input, diff.token);
+      if (!mounted.current) return;
       setKind(kindInput);
       navigate("courses");
       notice("开课表已更新");
@@ -40,6 +55,7 @@ export function ImportForm() {
       show(null);
       fail(errorText(e));
     } finally {
+      setWriting(false);
       loading(false);
     }
   }
@@ -120,7 +136,7 @@ export function ImportForm() {
           {change.affected.length > 0 && (
             <p>试排受影响 · {change.affected.join("、")}</p>
           )}
-          <p>关闭窗口可取消，原表将保持不变。</p>
+          {!busy && <p>关闭窗口可取消，原表将保持不变。</p>}
         </Alert>
       )}
       {error && <Alert>{error}</Alert>}

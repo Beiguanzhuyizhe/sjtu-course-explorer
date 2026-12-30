@@ -40,7 +40,10 @@ def _numbers(old: Section, new: Section, stats: Totals):
     else:
         stats.incomplete += 1
         changed = any(getattr(old, k) not in (None, v) for k, v in supplied.items())
-        if changed and old.remaining != 0:
+        incompatible = (
+            new.capacity is not None and old.enrolled is not None and new.capacity < old.enrolled
+        ) or (new.enrolled is not None and old.capacity is not None and new.enrolled > old.capacity)
+        if (changed or incompatible) and old.remaining != 0:
             # A contradictory partial report cannot substantiate a previous positive estimate.
             return {"enrolled": None, "capacity": None, "remaining": None}
         return {}

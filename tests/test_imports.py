@@ -39,7 +39,7 @@ def test_preview_confirm(tmp_path):
             assert (await send([A])).status_code == 409
             diff = (await send(broken, "&preview=true")).json()
             assert (diff["before"], diff["after"], len(diff["removed"])) == (2, 1, 1)
-            assert diff["confirm"] and diff["warnings"]
+            assert diff["confirm"] and "缺少课程名称" in diff["warnings"][0]
             confirm = "&confirmation=" + diff["token"]
             assert (await send([A], confirm)).status_code == 409
             assert (await send(broken, confirm + "&scoped=true")).status_code == 409
@@ -112,6 +112,9 @@ def test_changed_workspace_rejects_stale_export_and_plan(tmp_path):
                         "section": "old",
                     },
                 )
+            ).status_code == 409
+            assert (
+                await http.get(f"/api/courses?term={TERM}&kind=general&version={version}")
             ).status_code == 409
             scope = f"/api/export?term={TERM}&kind=general"
             keys = [f"({TERM})-A2-02", f"({TERM})-A1-01"]

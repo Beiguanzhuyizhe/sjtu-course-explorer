@@ -18,6 +18,7 @@ const titles = {
 };
 export function Dialogs({ which }: { which: NonNullable<DialogView> }) {
   const { term, modal, refresh, notice } = useApp();
+  const [writing, setWriting] = useState(false);
   const [busy, loading] = useState(false),
     [error, setError] = useState("");
   function close() {
@@ -40,12 +41,12 @@ export function Dialogs({ which }: { which: NonNullable<DialogView> }) {
   }
   const props = { act, busy, close };
   return (
-    <Modal title={titles[which]} close={close}>
+    <Modal title={titles[which]} close={close} locked={writing}>
       {which === "term" && <TermForm {...props} />}
       {which === "authorize" && <AuthorizeForm {...props} />}
       {which === "sync" && <SyncForm {...props} />}
       {which === "key" && <KeyForm {...props} />}
-      {which === "import" && <ImportForm key={term} />}
+      {which === "import" && <ImportForm key={term} setWriting={setWriting} />}
       {which === "storage" && <StorageForm {...props} />}
       {busy && (
         <p>
@@ -199,8 +200,8 @@ function AuthorizeForm({ busy, act }: FormProps) {
   );
 }
 
-function SyncForm({ busy, close }: FormProps) {
-  const { session, modal, setKind, sync, navigate, term } = useApp();
+function SyncForm({ busy, act }: FormProps) {
+  const { session, modal, setKind, navigate, term } = useApp();
   const [scope, setScope] = useState<Kind | "both">("both");
   const [mode, setMode] = useState<SyncMode>("all");
   const { connection: c, job } = session;
@@ -243,15 +244,17 @@ function SyncForm({ busy, close }: FormProps) {
           <button
             className="primary"
             disabled={busy || job.running}
-            onClick={async () => {
-              if (scope !== "both") setKind(scope);
-              await sync(
-                mode,
-                scope === "both" ? ["elective", "general"] : [scope],
-              );
-              close();
-              navigate("courses");
-            }}
+            onClick={() =>
+              act(async () => {
+                await api.sync(
+                  term,
+                  scope === "both" ? ["elective", "general"] : [scope],
+                  mode,
+                );
+                if (scope !== "both") setKind(scope);
+                navigate("courses");
+              })
+            }
           >
             开始查询 <ArrowRight size={16} />
           </button>

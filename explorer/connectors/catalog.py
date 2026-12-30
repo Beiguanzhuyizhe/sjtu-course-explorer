@@ -127,26 +127,26 @@ def modules(value: str):
     )
 
 
+OTHER_COURSES = {
+    "主修课程",
+    "任选课",
+    "专业选修课",
+    "必修课",
+    "新生研讨课",
+    "专业必修课",
+    "个性化课程",
+    "专业核心课",
+    "实践必修课",
+}
+
+
 def detect_kind(row: Mapping[str, str], *, scoped: Kind | None = None) -> Kind | None:
     t = {row.get(k, "").strip() for k in HEADERS["kind"]}
     if t & ELECTIVE:
         return "elective"
     if t & GENERAL or val(row, "general") in ("是", "1", "Y", "yes") or modules(val(row, "module")):
         return "general"
-    if any(t) and (
-        t
-        & {
-            "主修课程",
-            "任选课",
-            "专业选修课",
-            "必修课",
-            "新生研讨课",
-            "专业必修课",
-            "个性化课程",
-            "专业核心课",
-            "实践必修课",
-        }
-    ):
+    if t & OTHER_COURSES:
         return None
     if val(row, "general") in ("否", "0", "N") and scoped == "general":
         return None
@@ -233,20 +233,35 @@ def read_catalog(
     seen = {}
     stamp = now()
     discarded = 0
+    unknown = 0
     issues = []
     for index, raw in enumerate(records, 1):
         data = {clean_header(k): get_text(v) for k, v in raw.items() if clean_header(k) in KEYS}
         if not any(data.values()):
             continue
-        if detect_kind(data, scoped=kind if scoped else None) != kind:
-            discarded += 1
+        detected = detect_kind(data, scoped=kind if scoped else None)
+        if detected != kind:
+            if (
+                detected
+                or val(data, "kind") in OTHER_COURSES
+                or (kind == "general" and val(data, "general") in ("否", "0", "N"))
+            ):
+                discarded += 1
+            else:
+                unknown += 1
             continue
         try:
             section = section_from_row(data, term, kind, source, stamp)
         except ValueError as e:
             if "学期" in str(e) or "学年" in str(e):
                 raise ValueError(f"第 {index} 条记录的学期不符，请重新选择") from e
-            issues.append(f"第 {index} 条记录不完整，请检查课程号、名称与班号")
+            missing = [
+                label
+                for field, label in [("code", "课程号"), ("name", "课程名称"), ("section", "班号")]
+                if not val(data, field)
+            ]
+            reason = ("缺少" + "、".join(missing)) if missing else "请检查字段格式"
+            issues.append(f"第 {index} 条记录不完整，{reason}")
             continue
         previous = seen.get(section.section)
         if previous is not None and previous != section:
@@ -261,7 +276,9 @@ def read_catalog(
     if issues:
         warnings.append(f"有 {len(issues)} 行不完整")
     if discarded:
-        warnings.append(f"未纳入其他类型或类别不明的记录 {discarded} 行")
+        warnings.append(f"未纳入其他类型 {discarded} 行")
+    if unknown:
+        warnings.append(f"未能识别类别 {unknown} 行")
     return Snapshot(
         term=term,
         kind=kind,

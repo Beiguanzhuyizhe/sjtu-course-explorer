@@ -282,10 +282,12 @@ export function JobBar() {
 }
 export function Modal({
   title,
+  locked = false,
   close,
   children,
 }: {
   title: string;
+  locked?: boolean;
   close: () => void;
   children: ReactNode;
 }) {
@@ -298,16 +300,24 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!locked) close();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (!locked && e.target === e.currentTarget) close();
       }}
       aria-label={title}
     >
       <div className="modal-content">
         <div className="between flex">
           <h3>{title}</h3>
-          <button className="floatbutton" onClick={close} aria-label="关闭">
+          <button
+            className="floatbutton"
+            disabled={locked}
+            onClick={close}
+            aria-label="关闭"
+          >
             <X size={17} />
           </button>
         </div>

@@ -72,7 +72,10 @@ def list_courses(store: Store, term: Term, kind: Kind, model=DEFAULT_MODEL):
 
 
 def get_section(store: Store, term: Term, pick: Pick) -> Section:
-    data = store.pair(term, pick.kind)
+    return _find(store.pair(term, pick.kind), pick)
+
+
+def _find(data: Pair | None, pick: Pick) -> Section:
     if data:
         for row in data.current.rows:
             if row.section == pick.section:
@@ -103,7 +106,8 @@ def summary_key(row: Section, focus: str, items, model=DEFAULT_MODEL):
 
 
 def detail(store: Store, term: Term, pick: Pick, model=DEFAULT_MODEL):
-    row = get_section(store, term, pick)
+    pair = store.pair(term, pick.kind)
+    row = _find(pair, pick)
     person = store.profile(term)
     options = relevant(row, store.listings(row.teacher))
     focus = person.focus_for(pick.kind)
@@ -113,7 +117,6 @@ def detail(store: Store, term: Term, pick: Pick, model=DEFAULT_MODEL):
     if cached and info.known >= 3:
         info.summary = cached.points
         info.source = "DeepSeek"
-    pair = store.pair(term, pick.kind)
     reference = (
         [
             {

@@ -175,7 +175,9 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
         return overview(store, term)
 
     @app.get("/api/courses")
-    async def courses(term: Term, kind: Kind):
+    async def courses(term: Term, kind: Kind, version: int | None = None):
+        if version is not None and store.version != version:
+            raise HTTPException(409, "课程已更新，正在重新读取。")
         return list_courses(store, term, kind, ai.model)
 
     @app.post("/api/detail")
