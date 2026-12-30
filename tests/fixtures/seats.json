@@ -1,0 +1,48 @@
+[
+  {
+    "name": "明示已满",
+    "enrolled": 36,
+    "capacity": 40,
+    "remaining": 0,
+    "basis": "official",
+    "free": 0,
+    "status": "full"
+  },
+  {
+    "name": "明示有余",
+    "enrolled": 36,
+    "capacity": 40,
+    "remaining": 2,
+    "basis": "official",
+    "free": 2,
+    "status": "available"
+  },
+  {
+    "name": "按容量",
+    "enrolled": 37,
+    "capacity": 40,
+    "remaining": null,
+    "basis": "calculated",
+    "free": 3,
+    "status": "available"
+  },
+  {
+    "name": "缺少依据",
+    "enrolled": 36,
+    "capacity": null,
+    "remaining": null,
+    "basis": "unknown",
+    "free": null,
+    "status": "uncertain"
+  },
+  {
+    "name": "往届估计",
+    "enrolled": 17,
+    "capacity": null,
+    "remaining": null,
+    "last": 52,
+    "basis": "historical",
+    "free": 38,
+    "status": "available"
+  }
+]
