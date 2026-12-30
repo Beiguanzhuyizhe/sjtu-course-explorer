@@ -5,10 +5,16 @@ import {
   ChevronDown,
   RefreshCw,
 } from "lucide-react";
-import { useApp } from "../context";
-import { dateText, kindName, portalLink, refTerm, termText } from "../format";
+import { useApp } from "../shared/context";
+import {
+  dateText,
+  kindName,
+  portalLink,
+  refTerm,
+  termText,
+} from "../shared/format";
 import { Alert, PageTitle } from "../components/Common";
-import type { Kind } from "../types";
+import type { Kind } from "../shared/types";
 
 export function Sources() {
   const { overview, term, session, modal, sync, navigate } = useApp();

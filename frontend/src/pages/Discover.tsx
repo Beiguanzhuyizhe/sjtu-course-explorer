@@ -1,17 +1,17 @@
+import { filterItems } from "../shared/filters";
 import { ArrowRight, ArrowUpRight, LoaderCircle, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
-import { useApp } from "../context";
+import { api } from "../shared/api";
+import { useApp } from "../shared/context";
 import {
   availability,
-  filterItems,
   period,
   rating,
   states,
   restriction,
-} from "../format";
+} from "../shared/format";
 import { Empty, NoData, PageTitle, Tabs } from "../components/Common";
-import type { Focus } from "../types";
+import type { Focus } from "../shared/types";
 
 export function Discover() {
   const {

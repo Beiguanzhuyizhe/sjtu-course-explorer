@@ -12,10 +12,10 @@ import {
   Database,
   AlertCircle,
 } from "lucide-react";
-import { useApp } from "../context";
-import { kindName, shortTerm } from "../format";
-import type { Candidate, Route, Kind } from "../types";
-import { api } from "../api";
+import { useApp } from "../shared/context";
+import { kindName, shortTerm } from "../shared/format";
+import type { Candidate, Route, Kind } from "../shared/types";
+import { api } from "../shared/api";
 
 export const pages: Record<Route, [string, string, string]> = {
   home: ["01", "首页", "HOME"],

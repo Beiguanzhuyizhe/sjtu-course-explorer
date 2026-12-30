@@ -1,6 +1,6 @@
 import { Reviews } from "./Reviews";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
-import { useApp } from "../context";
+import { useApp } from "../shared/context";
 import {
   bases,
   courseLink,
@@ -10,7 +10,7 @@ import {
   searchLink,
   shortSection,
   weeks,
-} from "../format";
+} from "../shared/format";
 import { Alert, Empty, TrialButton } from "../components/Common";
 
 export function CourseDetail({ id }: { id: string }) {

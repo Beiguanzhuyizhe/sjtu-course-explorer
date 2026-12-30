@@ -2,7 +2,6 @@ import type {
   Basis,
   Candidate,
   Conditions,
-  Filters,
   Kind,
   Meeting,
   Relation,
@@ -116,82 +115,4 @@ export function restriction(note: string) {
         ),
     );
   return clauses.join("");
-}
-export function inModule({ row }: Candidate, module: string) {
-  return (
-    !module ||
-    row.kind !== "general" ||
-    (module === "unlisted"
-      ? !row.modules.length
-      : row.modules.some((m) => m === module))
-  );
-}
-
-export function filterItems(rows: Candidate[], f: Filters, interest = false) {
-  const q = f.query.toLocaleLowerCase().trim().split(/\s+/);
-  const [start, end = start] = f.period.split("-").map(Number);
-  return rows
-    .filter((item) => {
-      const r = item.row;
-      if (interest)
-        return (
-          item.tags.length &&
-          (!f.topic || item.tags.includes(f.topic)) &&
-          (f.interestMode === "all" || item.status === f.interestMode)
-        );
-      if (!inModule(item, f.module)) return false;
-      if (
-        f.compatible &&
-        (item.conflicts.length ||
-          (f.seat !== "uncertain" && (r.time_uncertain || !r.meetings.length)))
-      )
-        return false;
-      if (
-        ["available", "official", "calculated", "historical"].includes(f.seat)
-      ) {
-        if (!(Number(item.seats.free) > 0) || r.eligibility === "no")
-          return false;
-        if (f.seat !== "available" && item.seats.basis !== f.seat) return false;
-      }
-      if (
-        f.seat === "uncertain" &&
-        (item.seats.free === 0 ||
-          r.eligibility === "no" ||
-          (item.seats.free !== null && !r.time_uncertain && r.meetings.length))
-      )
-        return false;
-      if (f.seat === "full" && item.seats.free !== 0) return false;
-      if (f.seat === "planned" && !item.planned) return false;
-      if (f.credit && String(r.credits) !== f.credit) return false;
-      if (
-        (f.day || f.period || f.week) &&
-        !r.meetings.some(
-          (m) =>
-            (!f.day || m.day === Number(f.day)) &&
-            (!f.week || m.weeks.includes(f.week)) &&
-            (!f.period || (m.start <= end && m.end >= start)),
-        )
-      )
-        return false;
-      const haystack = [
-        r.code,
-        r.section,
-        r.name,
-        r.teacher,
-        r.team.join(" "),
-        r.department,
-        r.location,
-        ...item.tags,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return q.every((s) => haystack.includes(s));
-    })
-    .sort((a, b) =>
-      !interest && f.sort === "remaining"
-        ? (b.seats.free ?? -1) - (a.seats.free ?? -1)
-        : !interest && f.sort === "count"
-          ? b.count - a.count
-          : 0,
-    );
 }

@@ -1,3 +1,4 @@
+import { filterItems, inModule } from "../shared/filters";
 import { useMemo } from "react";
 import {
   ArrowDown,
@@ -10,22 +11,20 @@ import {
   X,
   Clock3,
 } from "lucide-react";
-import { useApp } from "../context";
-import { api } from "../api";
+import { useApp } from "../shared/context";
+import { api } from "../shared/api";
 import {
   availability,
   bases,
   dateText,
   days,
-  filterItems,
-  inModule,
   period,
   rating,
   restriction,
   shortSection,
   span,
   weeks,
-} from "../format";
+} from "../shared/format";
 import {
   Empty,
   NoData,
@@ -34,7 +33,7 @@ import {
   Tabs,
   TrialButton,
 } from "../components/Common";
-import type { Candidate, Filters } from "../types";
+import type { Candidate, Filters } from "../shared/types";
 
 function Drop({
   label,
@@ -130,18 +129,7 @@ function CourseRow({ item }: { item: Candidate }) {
   );
 }
 export function Courses() {
-  const {
-    kind,
-    overview,
-    session,
-    rows,
-    filters: f,
-    setFilters,
-    sync,
-    term,
-    run,
-    modal,
-  } = useApp();
+  const { kind, overview, rows, filters: f, setFilters } = useApp();
   const stats = overview.tables[kind];
   const withoutModule = rows.filter(
     (c) => c.row.kind === "general" && !c.row.modules.length,
@@ -156,25 +144,7 @@ export function Courses() {
   const keepModule = kind === "general" && !!f.module && scopedCount > 0;
   const change = (v: Partial<Filters>) =>
     setFilters((prev) => ({ ...prev, ...v }));
-  const credits = Array.from(
-    new Set(rows.map((x) => x.row.credits).filter((v) => v !== null)),
-  ).sort((a, b) => a - b);
   const selected = useMemo(() => filterItems(rows, f), [rows, f]);
-  const dayChoices: [string, string][] = days.map((d, i) => [String(i + 1), d]);
-  const periodCount = Math.max(
-    7,
-    ...rows.flatMap((c) => c.row.meetings.map((m) => Math.ceil(m.end / 2))),
-    Math.ceil(Number(f.period.split("-")[0]) / 2),
-  );
-  const ranges: [string, string][] = Array.from(
-    { length: periodCount },
-    (_, i) => [
-      2 * i + 1 + "-" + (2 * i + 2),
-      span(2 * i + 1, 2 * i + 2) + " 节",
-    ],
-  );
-  if (f.period && !f.period.includes("-"))
-    ranges.unshift([f.period, "第 " + f.period + " 节"]);
   const alt =
     f.seat === "available"
       ? filterItems(rows, {
@@ -212,103 +182,12 @@ export function Courses() {
         <NoData />
       ) : (
         <>
-          <div className="bar">
-            <div className="tools">
-              <label className="search">
-                <Search size={16} />
-                <input
-                  type="search"
-                  placeholder="课名、课程号或教师"
-                  value={f.query}
-                  onChange={(e) => change({ query: e.currentTarget.value })}
-                  aria-label="搜索课程"
-                />
-              </label>
-              <Drop
-                label="星期"
-                value={f.day}
-                change={(day) => change({ day })}
-                options={[["", "星期"], ...dayChoices]}
-              />
-              <Drop
-                label="节次"
-                value={f.period}
-                change={(period) => change({ period })}
-                options={[["", "节次"], ...ranges]}
-              />
-              <Drop
-                label="学分"
-                value={f.credit}
-                change={(credit) => change({ credit })}
-                options={[
-                  ["", "学分"],
-                  ...credits.map(
-                    (v) => [String(v), v + " 学分"] as [string, string],
-                  ),
-                ]}
-              />
-              <Drop
-                label="余量"
-                value={f.seat}
-                change={(seat) => change({ seat })}
-                options={[
-                  ["available", "有余量"],
-                  ["official", "系统有余量"],
-                  ["calculated", "按容量有余"],
-                  ["historical", "往届估有余"],
-                  ["uncertain", "待核实"],
-                  ["full", "无余量"],
-                  ["planned", "已试排"],
-                  ["all", "全部余量"],
-                ]}
-              />
-              <button
-                className={"compatible " + (f.compatible ? "active" : "")}
-                aria-pressed={f.compatible}
-                onClick={() => change({ compatible: !f.compatible })}
-              >
-                {f.compatible ? <Check size={15} /> : <Clock3 size={15} />}
-                {f.seat === "uncertain" ? "隐藏已知冲突" : "与课表兼容"}
-              </button>
-            </div>
-            <div className="tools right-tools">
-              <span className="notice">
-                {selected.length} / {scopedCount} 班　{dateText(stats.observed)}
-              </span>
-              <button
-                className="button"
-                disabled={session.job.running}
-                onClick={() =>
-                  session.connection.school
-                    ? sync("numbers")
-                    : modal("authorize")
-                }
-              >
-                <RefreshCw size={14} />
-                刷新余量
-              </button>
-              <button
-                className="circle-link"
-                disabled={!selected.length}
-                title="导出当前清单"
-                aria-label="导出当前清单"
-                onClick={() =>
-                  run(
-                    () =>
-                      api.export(
-                        term,
-                        kind,
-                        selected.map((c) => c.row.section),
-                        overview.version,
-                      ),
-                    "已导出当前筛选结果",
-                  )
-                }
-              >
-                <Download size={17} />
-              </button>
-            </div>
-          </div>
+          <CourseToolbar
+            selected={selected}
+            scopedCount={scopedCount}
+            observed={stats.observed}
+            change={change}
+          />
           <div className="quicklinks">
             <div>
               {f.week > 0 && (
@@ -354,42 +233,7 @@ export function Courses() {
               </button>
             </div>
           </div>
-          <div className="course-row table-head">
-            <div>课程名称</div>
-            <div>教师</div>
-            <div>上课时间</div>
-            <div>学分</div>
-            <Drop
-              label="排序"
-              value={f.sort}
-              options={[
-                ["score", "社区评分 ↓"],
-                ["count", "点评数量 ↓"],
-                ["remaining", "余量 ↓"],
-              ]}
-              change={(sort) => change({ sort: sort as Filters["sort"] })}
-            />
-            <button
-              className={f.sort === "remaining" ? "accent" : ""}
-              onClick={() => change({ sort: "remaining" })}
-            >
-              余量 <ArrowDown size={12} />
-            </button>
-            <div>试排</div>
-          </div>
-          <div className="mobile-sort">
-            <span>排序</span>
-            <Drop
-              label="移动端排序"
-              value={f.sort}
-              options={[
-                ["score", "社区评分 ↓"],
-                ["count", "点评数量 ↓"],
-                ["remaining", "余量 ↓"],
-              ]}
-              change={(sort) => change({ sort: sort as Filters["sort"] })}
-            />
-          </div>
+          <SortControls sort={f.sort} change={change} />
           {selected.length ? (
             selected.map((item) => (
               <CourseRow key={item.row.section} item={item} />
@@ -416,6 +260,193 @@ export function Courses() {
           )}
         </>
       )}
+    </>
+  );
+}
+
+function CourseToolbar({
+  selected,
+  scopedCount,
+  observed,
+  change,
+}: {
+  selected: Candidate[];
+  scopedCount: number;
+  observed: string;
+  change: (v: Partial<Filters>) => void;
+}) {
+  const {
+    kind,
+    overview,
+    rows,
+    filters: f,
+    session,
+    sync,
+    term,
+    run,
+    modal,
+  } = useApp();
+  const credits = Array.from(
+    new Set(rows.map((x) => x.row.credits).filter((v) => v !== null)),
+  ).sort((a, b) => a - b);
+  const dayChoices: [string, string][] = days.map((d, i) => [String(i + 1), d]);
+  const periodCount = Math.max(
+    7,
+    ...rows.flatMap((c) => c.row.meetings.map((m) => Math.ceil(m.end / 2))),
+    Math.ceil(Number(f.period.split("-")[0]) / 2),
+  );
+  const ranges: [string, string][] = Array.from(
+    { length: periodCount },
+    (_, i) => [
+      2 * i + 1 + "-" + (2 * i + 2),
+      span(2 * i + 1, 2 * i + 2) + " 节",
+    ],
+  );
+  if (f.period && !f.period.includes("-"))
+    ranges.unshift([f.period, "第 " + f.period + " 节"]);
+  return (
+    <div className="bar">
+      <div className="tools">
+        <label className="search">
+          <Search size={16} />
+          <input
+            type="search"
+            placeholder="课名、课程号或教师"
+            value={f.query}
+            onChange={(e) => change({ query: e.currentTarget.value })}
+            aria-label="搜索课程"
+          />
+        </label>
+        <Drop
+          label="星期"
+          value={f.day}
+          change={(day) => change({ day })}
+          options={[["", "星期"], ...dayChoices]}
+        />
+        <Drop
+          label="节次"
+          value={f.period}
+          change={(period) => change({ period })}
+          options={[["", "节次"], ...ranges]}
+        />
+        <Drop
+          label="学分"
+          value={f.credit}
+          change={(credit) => change({ credit })}
+          options={[
+            ["", "学分"],
+            ...credits.map((v) => [String(v), v + " 学分"] as [string, string]),
+          ]}
+        />
+        <Drop
+          label="余量"
+          value={f.seat}
+          change={(seat) => change({ seat })}
+          options={[
+            ["available", "有余量"],
+            ["official", "系统有余量"],
+            ["calculated", "按容量有余"],
+            ["historical", "往届估有余"],
+            ["uncertain", "待核实"],
+            ["full", "无余量"],
+            ["planned", "已试排"],
+            ["all", "全部余量"],
+          ]}
+        />
+        <button
+          className={"compatible " + (f.compatible ? "active" : "")}
+          aria-pressed={f.compatible}
+          onClick={() => change({ compatible: !f.compatible })}
+        >
+          {f.compatible ? <Check size={15} /> : <Clock3 size={15} />}
+          {f.seat === "uncertain" ? "隐藏已知冲突" : "与课表兼容"}
+        </button>
+      </div>
+      <div className="tools right-tools">
+        <span className="notice">
+          {selected.length} / {scopedCount} 班　{dateText(observed)}
+        </span>
+        <button
+          className="button"
+          disabled={session.job.running}
+          onClick={() =>
+            session.connection.school ? sync("numbers") : modal("authorize")
+          }
+        >
+          <RefreshCw size={14} />
+          刷新余量
+        </button>
+        <button
+          className="circle-link"
+          disabled={!selected.length}
+          title="导出当前清单"
+          aria-label="导出当前清单"
+          onClick={() =>
+            run(
+              () =>
+                api.export(
+                  term,
+                  kind,
+                  selected.map((c) => c.row.section),
+                  overview.version,
+                ),
+              "已导出当前筛选结果",
+            )
+          }
+        >
+          <Download size={17} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SortControls({
+  sort,
+  change,
+}: {
+  sort: Filters["sort"];
+  change: (v: Partial<Filters>) => void;
+}) {
+  return (
+    <>
+      {" "}
+      <div className="course-row table-head">
+        <div>课程名称</div>
+        <div>教师</div>
+        <div>上课时间</div>
+        <div>学分</div>
+        <Drop
+          label="排序"
+          value={sort}
+          options={[
+            ["score", "社区评分 ↓"],
+            ["count", "点评数量 ↓"],
+            ["remaining", "余量 ↓"],
+          ]}
+          change={(sort) => change({ sort: sort as Filters["sort"] })}
+        />
+        <button
+          className={sort === "remaining" ? "accent" : ""}
+          onClick={() => change({ sort: "remaining" })}
+        >
+          余量 <ArrowDown size={12} />
+        </button>
+        <div>试排</div>
+      </div>
+      <div className="mobile-sort">
+        <span>排序</span>
+        <Drop
+          label="移动端排序"
+          value={sort}
+          options={[
+            ["score", "社区评分 ↓"],
+            ["count", "点评数量 ↓"],
+            ["remaining", "余量 ↓"],
+          ]}
+          change={(sort) => change({ sort: sort as Filters["sort"] })}
+        />
+      </div>
     </>
   );
 }

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { api, errorText } from "../api";
-import { useApp } from "../context";
-import type { Kind, ImportPreview } from "../types";
-import { kindName, refTerm } from "../format";
+import { api, errorText } from "../shared/api";
+import { useApp } from "../shared/context";
+import type { Kind, ImportPreview } from "../shared/types";
+import { kindName, refTerm } from "../shared/format";
 import { Alert } from "./Common";
 
 export function ImportForm() {

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { filterItems, availability } from "../src/format.ts";
-import { initialFilters } from "../src/types.ts";
+import { availability } from "../src/shared/format.ts";
+import { filterItems } from "../src/shared/filters.ts";
+import { initialFilters } from "../src/shared/types.ts";
 
 const inputs = JSON.parse(
   readFileSync(
@@ -56,4 +57,27 @@ test("eligibility and compatibility are separate from free seats", () => {
   assert.deepEqual(select({ compatible: false }, [c]), ["明示有余"]);
   c.row.eligibility = "no";
   assert.deepEqual(select({ compatible: false }, [c]), []);
+});
+
+test("stable ties, keyword, planned, uncertain time, module and interest modes", () => {
+  const a = candidate(inputs[1]),
+    b = candidate(inputs[1]);
+  a.row.name = "A";
+  b.row.name = "B";
+  b.planned = true;
+  assert.deepEqual(select({ sort: "remaining" }, [b, a]), ["B", "A"]);
+  assert.deepEqual(select({ query: "a", module: "艺术" }, [a, b]), ["A"]);
+  assert.deepEqual(select({ seat: "planned" }, [a, b]), ["B"]);
+  b.row.meetings = [];
+  b.tags = ["示例"];
+  assert.deepEqual(select({ seat: "uncertain" }, [a, b]), ["B"]);
+  assert.deepEqual(
+    filterItems(
+      [a, b],
+      { ...initialFilters, topic: "示例", interestMode: "all" },
+      true,
+    ),
+    [b],
+  );
+  assert.deepEqual(select({ module: "工程" }, [a, b]), []);
 });

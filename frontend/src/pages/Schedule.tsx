@@ -9,11 +9,11 @@ import {
   X,
   Edit3,
 } from "lucide-react";
-import { useApp } from "../context";
-import { api } from "../api";
-import { days, period, termText, weeks } from "../format";
-import type { Commitment, Schedule, Section } from "../types";
-import { range, intersects, type EventSlot } from "../calendar";
+import { useApp } from "../shared/context";
+import { api } from "../shared/api";
+import { days, period, termText, weeks } from "../shared/format";
+import type { Commitment, Schedule, Section } from "../shared/types";
+import { range, intersects, type EventSlot } from "../shared/calendar";
 import { Calendar } from "../components/Calendar";
 import { Alert, Modal, PageTitle } from "../components/Common";
 
@@ -163,7 +163,7 @@ function Editor({
 }
 
 export function Timetable() {
-  const { overview, term, run, refresh, notice, navigate, view } = useApp();
+  const { overview, term, run, refresh, notice } = useApp();
   const original = overview.profile.schedule;
   const [preview, setPreview] = useState<Schedule | null>(null),
     [edit, setEdit] = useState<number | null>(null);
@@ -210,15 +210,6 @@ export function Timetable() {
     chooseWeek(0);
     showWeekend(null);
   }
-  async function remove(kind: Section["kind"], section: string) {
-    if (
-      await run(
-        () => api.plan(term, { kind, section }, false, overview.version),
-        "已移出试排",
-      )
-    )
-      await refresh();
-  }
   return (
     <>
       <PageTitle
@@ -246,22 +237,11 @@ export function Timetable() {
         }
       />
       {preview && (
-        <div className="preview-message">
-          <div>
-            已识别 {preview.entries.length} 个时段，确认后替换本学期已选课表。
-            {preview.warnings.map((x, i) => (
-              <p key={i}>{x}</p>
-            ))}
-          </div>
-          <div className="actions">
-            <button className="text-link" onClick={() => setPreview(null)}>
-              取消预览
-            </button>
-            <button className="primary" onClick={() => save(preview)}>
-              确认导入 <Check size={15} />
-            </button>
-          </div>
-        </div>
+        <SchedulePreview
+          preview={preview}
+          cancel={() => setPreview(null)}
+          commit={() => save(preview)}
+        />
       )}
       <div className="schedule-layout section">
         <section>
@@ -334,91 +314,7 @@ export function Timetable() {
           )}
         </section>
         <aside className="plan-list panel">
-          <div className="between flex">
-            <h3>试排清单</h3>
-            <span className="accent">
-              {Number(
-                plans.reduce((a, b) => a + (b.credits || 0), 0).toFixed(1),
-              )}{" "}
-              学分
-            </span>
-          </div>
-          {conflicts.length ? (
-            <Alert>存在时间冲突，已在课表中标出。</Alert>
-          ) : (
-            <p>
-              {plans.length
-                ? "当前各时段没有冲突。"
-                : "在课程行右侧点加号加入试排。"}
-            </p>
-          )}
-          {plans.map((s) => (
-            <div className="plan-item between" key={s.kind + s.section}>
-              <div>
-                <button
-                  className="schedule-course"
-                  disabled={!!preview}
-                  onClick={() => view({ row: s })}
-                >
-                  {s.name}
-                </button>
-                <span className="meta">
-                  {s.teacher}　{s.meetings.map(period).join("、")}
-                </span>
-              </div>
-              <button
-                aria-label={"移出 " + s.name}
-                onClick={() => remove(s.kind, s.section)}
-              >
-                <X size={17} />
-              </button>
-            </div>
-          ))}
-          {overview.pending.map((s) => (
-            <div className="plan-item between" key={s.kind + s.section}>
-              <div>
-                <p>
-                  {s.section} · {s.reason}
-                </p>
-                {s.row && (
-                  <p>
-                    {s.row.name}　{s.row.teacher}　
-                    {s.row.meetings
-                      .map((m) => period(m) + " " + weeks(m.weeks))
-                      .join("、")}
-                  </p>
-                )}
-                {s.row &&
-                  !s.row.time_uncertain &&
-                  s.row.meetings.length > 0 && (
-                    <button
-                      className="button"
-                      onClick={async () => {
-                        if (
-                          await run(
-                            () =>
-                              api.plan(
-                                term,
-                                { kind: s.kind, section: s.section },
-                                true,
-                                overview.version,
-                              ),
-                            "已确认新安排",
-                          )
-                        )
-                          await refresh();
-                      }}
-                    >
-                      确认新安排
-                    </button>
-                  )}
-              </div>
-              <button onClick={() => remove(s.kind, s.section)}>移除</button>
-            </div>
-          ))}
-          <button className="button" onClick={() => navigate("courses")}>
-            查找其他课程 <ArrowRight size={16} />
-          </button>
+          <PlanList preview={!!preview} hasConflicts={conflicts.length > 0} />
           <div className="saved-slots">
             <h4>已选时段　{schedule.entries.length}</h4>
             {!schedule.entries.length && <p>可导入教务 PDF 或手动添加。</p>}
@@ -465,5 +361,139 @@ export function Timetable() {
         />
       )}
     </>
+  );
+}
+
+function PlanList({
+  preview,
+  hasConflicts,
+}: {
+  preview: boolean;
+  hasConflicts: boolean;
+}) {
+  const { term, overview, view, navigate, run, refresh } = useApp();
+  const plans = overview.plans;
+  async function remove(kind: Section["kind"], section: string) {
+    if (
+      await run(
+        () => api.plan(term, { kind, section }, false, overview.version),
+        "已移出试排",
+      )
+    )
+      await refresh();
+  }
+  return (
+    <>
+      {" "}
+      <div className="between flex">
+        <h3>试排清单</h3>
+        <span className="accent">
+          {Number(plans.reduce((a, b) => a + (b.credits || 0), 0).toFixed(1))}{" "}
+          学分
+        </span>
+      </div>
+      {hasConflicts ? (
+        <Alert>存在时间冲突，已在课表中标出。</Alert>
+      ) : (
+        <p>
+          {plans.length
+            ? "当前各时段没有冲突。"
+            : "在课程行右侧点加号加入试排。"}
+        </p>
+      )}
+      {plans.map((s) => (
+        <div className="plan-item between" key={s.kind + s.section}>
+          <div>
+            <button
+              className="schedule-course"
+              disabled={preview}
+              onClick={() => view({ row: s })}
+            >
+              {s.name}
+            </button>
+            <span className="meta">
+              {s.teacher}　{s.meetings.map(period).join("、")}
+            </span>
+          </div>
+          <button
+            aria-label={"移出 " + s.name}
+            onClick={() => remove(s.kind, s.section)}
+          >
+            <X size={17} />
+          </button>
+        </div>
+      ))}
+      {overview.pending.map((s) => (
+        <div className="plan-item between" key={s.kind + s.section}>
+          <div>
+            <p>
+              {s.section} · {s.reason}
+            </p>
+            {s.row && (
+              <p>
+                {s.row.name}　{s.row.teacher}　
+                {s.row.meetings
+                  .map((m) => period(m) + " " + weeks(m.weeks))
+                  .join("、")}
+              </p>
+            )}
+            {s.row && !s.row.time_uncertain && s.row.meetings.length > 0 && (
+              <button
+                className="button"
+                onClick={async () => {
+                  if (
+                    await run(
+                      () =>
+                        api.plan(
+                          term,
+                          { kind: s.kind, section: s.section },
+                          true,
+                          overview.version,
+                        ),
+                      "已确认新安排",
+                    )
+                  )
+                    await refresh();
+                }}
+              >
+                确认新安排
+              </button>
+            )}
+          </div>
+          <button onClick={() => remove(s.kind, s.section)}>移除</button>
+        </div>
+      ))}
+      <button className="button" onClick={() => navigate("courses")}>
+        查找其他课程 <ArrowRight size={16} />
+      </button>
+    </>
+  );
+}
+function SchedulePreview({
+  preview,
+  cancel,
+  commit,
+}: {
+  preview: Schedule;
+  cancel: () => void;
+  commit: () => void;
+}) {
+  return (
+    <div className="preview-message">
+      <div>
+        已识别 {preview.entries.length} 个时段，确认后替换本学期已选课表。
+        {preview.warnings.map((x, i) => (
+          <p key={i}>{x}</p>
+        ))}
+      </div>
+      <div className="actions">
+        <button className="text-link" onClick={cancel}>
+          取消预览
+        </button>
+        <button className="primary" onClick={commit}>
+          确认导入 <Check size={15} />
+        </button>
+      </div>
+    </div>
   );
 }

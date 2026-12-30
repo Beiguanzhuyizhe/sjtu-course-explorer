@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw, LoaderCircle } from "lucide-react";
-import { api, errorText } from "../api";
-import { useApp } from "../context";
+import { api, errorText } from "../shared/api";
+import { useApp } from "../shared/context";
 import {
   courseLink,
   rating,
   relations,
   reviewLink,
   shortSection,
-} from "../format";
+} from "../shared/format";
 import { Alert } from "../components/Common";
-import type { Candidate, Detail, Listing, PickRef } from "../types";
+import type { Candidate, Detail, Listing, PickRef } from "../shared/types";
 function CommunityLink({ entry }: { entry: Listing }) {
   return (
     <a

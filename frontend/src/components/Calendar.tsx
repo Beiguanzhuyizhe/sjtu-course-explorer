@@ -1,8 +1,13 @@
 import { ArrowRight } from "lucide-react";
-import { useApp } from "../context";
-import { days, period, weeks, span } from "../format";
-import { initialFilters } from "../types";
-import { calendarBlocks, intersects, range, type EventSlot } from "../calendar";
+import { useApp } from "../shared/context";
+import { days, period, weeks, span } from "../shared/format";
+import { initialFilters } from "../shared/types";
+import {
+  calendarBlocks,
+  intersects,
+  range,
+  type EventSlot,
+} from "../shared/calendar";
 
 export function Calendar({
   events,

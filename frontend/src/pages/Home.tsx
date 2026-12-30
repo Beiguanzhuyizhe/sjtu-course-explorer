@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { useApp } from "../context";
+import { useApp } from "../shared/context";
 export function Home() {
   const { term, overview, modal, navigate, kind } = useApp();
   const part = Number(term.slice(-1)),
