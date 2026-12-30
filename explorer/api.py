@@ -42,6 +42,7 @@ class PlanEdit(Pick):
 
 
 class ExportOptions(Record):
+    version: int | None = None
     sections: list[str] | None = Field(default=None, max_length=20000)
 
 
@@ -280,6 +281,8 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
 
     @app.post("/api/export")
     async def export(term: Term, kind: Kind, options: ExportOptions):
+        if options.version is not None and options.version != store.version:
+            raise HTTPException(409, "课程数据已更新，请刷新筛选结果后再导出。")
         rows = list_courses(store, term, kind)
         if options.sections is not None:
             indexed = {item.row.section: item for item in rows}

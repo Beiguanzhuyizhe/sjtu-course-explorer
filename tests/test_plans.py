@@ -76,3 +76,35 @@ def test_scope_and_rollback(tmp_path):
     assert store.version == version and store.pair(TERM, "general").current.rows[0].code == "OTHER"
     store.clear_term(TERM)
     assert not store.checks(TERM).entries and not store.profile(TERM).planned
+
+
+def test_read_budget_and_single_period_expansion(tmp_path, monkeypatch):
+    from collections import Counter
+
+    from explorer.domain import advice
+
+    store = Store(tmp_path)
+    rows = [BASE.model_copy(update={"section": str(i), "name": str(i)}) for i in range(100)]
+    replace_current(store, Snapshot(term=TERM, kind="general", rows=rows, source="test"), None)
+    for row in rows[:10]:
+        set_pick(store, TERM, Pick(kind=row.kind, section=row.section), True)
+    tally = Counter()
+    original = store._get
+    entries = advice.as_entries
+
+    def read(scope, name, typ):
+        tally[name] += 1
+        return original(scope, name, typ)
+
+    def expand(row):
+        tally["expand"] += 1
+        return entries(row)
+
+    monkeypatch.setattr(store, "_get", read)
+    monkeypatch.setattr(advice, "as_entries", expand)
+    result = list_courses(store, TERM, "general")
+    assert tally == {"expand": 10, "profile": 1, "general": 1, "elective": 1, "plan-checks": 1}
+    assert all(len(c.conflicts) == (9 if c.planned else 10) for c in result)
+    tally.clear()
+    overview(store, TERM)
+    assert tally == {"profile": 1, "general": 1, "elective": 1, "plan-checks": 1}

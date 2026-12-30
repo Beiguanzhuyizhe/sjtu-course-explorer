@@ -19,7 +19,7 @@ from .model import (
     normalized,
     prior,
 )
-from .reviews import primary, relevant
+from .reviews import ReviewIndex, primary
 from .schedule import conflicts
 from .seats import estimate
 
@@ -68,7 +68,7 @@ def build_advice(
     schedule: Schedule,
     planned: list[Section],
     prefs: Preferences,
-    catalog: list[Listing],
+    catalog: list[Listing] | ReviewIndex,
     searched: set[tuple[str, str, str]] | None = None,
 ) -> list[Candidate]:
     if current.term != schedule.term or any(s.term != current.term for s in planned):
@@ -78,21 +78,22 @@ def build_advice(
     by_name = defaultdict(list)
     for h in history.rows if history else []:
         by_name[normalized(h.name)].append(h)
-    by_teacher = defaultdict(list)
-    for listing in catalog:
-        by_teacher[normalized(listing.teacher)].append(listing)
+    reviews = catalog if isinstance(catalog, ReviewIndex) else ReviewIndex(catalog)
+    # Expand each teaching period once. Only a planned row needs the self exclusion.
+    slots = {(p.kind, p.section): as_entries(p) for p in planned}
+    all_entries = schedule.entries + [slot for group in slots.values() for slot in group]
     built = []
     for row in current.rows:
         seats = estimate(row, by_name[normalized(row.name)])
-        kept = False
-        other = []
-        for pick in planned:
-            if pick.section == row.section and pick.kind == row.kind:
-                kept = True
-            else:
-                other.extend(as_entries(pick))
-        blocks = conflicts(row.meetings, schedule.entries + other)
-        options = relevant(row, by_teacher[normalized(row.teacher)])
+        key = (row.kind, row.section)
+        kept = key in slots
+        entries = all_entries
+        if kept:
+            entries = schedule.entries + [
+                slot for owner, group in slots.items() if owner != key for slot in group
+            ]
+        blocks = conflicts(row.meetings, entries)
+        options = reviews.for_row(row)
         item = primary(options)
         tags = matches(row, prefs)
         built.append(

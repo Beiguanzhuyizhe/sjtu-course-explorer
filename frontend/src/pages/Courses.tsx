@@ -299,6 +299,7 @@ export function Courses() {
                         term,
                         kind,
                         selected.map((c) => c.row.section),
+                        overview.version,
                       ),
                     "已导出当前筛选结果",
                   )

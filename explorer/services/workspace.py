@@ -2,47 +2,58 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from dataclasses import dataclass
 from hashlib import sha256
 
 from ..domain.advice import Pick, build_advice
 from ..domain.model import Kind, Section, Term, normalized
+from ..domain.plans import ResolvedPlans, reference, resolve_plans
 from ..domain.plans import key as plan_key
-from ..domain.plans import reference, resolve_plans
-from ..domain.reviews import digest, evidence_sentence, relevant
-from ..storage.store import Store
+from ..domain.reviews import ReviewIndex, digest, evidence_sentence, relevant
+from ..storage.store import Pair, Profile, Store
 
 
-def plans(store: Store, term: Term):
-    snapshots = [p.current for k in ("elective", "general") if (p := store.pair(term, k))]
-    return resolve_plans(snapshots, store.profile(term).planned, store.checks(term))
+@dataclass
+class TermData:
+    person: Profile
+    pairs: dict[Kind, Pair]
+    plans: ResolvedPlans
+
+    @classmethod
+    def load(cls, store: Store, term: Term):
+        person = store.profile(term)
+        pairs = {k: p for k in ("elective", "general") if (p := store.pair(term, k))}
+        plans = (
+            resolve_plans([p.current for p in pairs.values()], person.planned, store.checks(term))
+            if person.planned
+            else ResolvedPlans()
+        )
+        return cls(person, pairs, plans)
 
 
 def list_courses(store: Store, term: Term, kind: Kind):
-    pair = store.pair(term, kind)
+    data = TermData.load(store, term)
+    pair = data.pairs.get(kind)
     if not pair:
         return []
-    person = store.profile(term)
-    listings = store.listings()
+    person = data.person
+    listings = ReviewIndex(store.listings())
     courses = build_advice(
         pair.current,
         pair.history,
         person.schedule,
-        plans(store, term).active,
+        data.plans.active,
         person.interests,
         listings,
         set(pair.rating_status.results),
     )
     focus = person.focus_for(kind)
-    teachers = defaultdict(list)
-    for item in listings:
-        teachers[normalized(item.teacher)].append(item)
     keys = {}
     for candidate in courses:
         if not candidate.tags:
             continue
         row = candidate.row
-        matches = relevant(row, teachers[normalized(row.teacher)])
+        matches = listings.for_row(row)
         source = [m for m in matches if m.relation != "teacher" and m.reviews]
         if not source:
             continue
@@ -131,13 +142,11 @@ def detail(store: Store, term: Term, pick: Pick):
 
 
 def overview(store: Store, term: Term):
-    person = store.profile(term)
-    saved = plans(store, term)
+    data = TermData.load(store, term)
+    person = data.person
+    saved = data.plans
     tables = {}
-    for kind in ("elective", "general"):
-        pair = store.pair(term, kind)
-        if not pair:
-            continue
+    for kind, pair in data.pairs.items():
         src = pair.current
         tables[kind] = {
             "count": len(src.rows),

@@ -58,6 +58,24 @@ def relevant(row: Section, catalog: Iterable[Listing]) -> list[Listing]:
     return result
 
 
+class ReviewIndex:
+    """One request's teacher index and matches shared by scoring and excerpts."""
+
+    def __init__(self, catalog: Iterable[Listing]):
+        self.by_teacher: dict[str, list[Listing]] = {}
+        self.matches: dict[tuple[str, str, str], list[Listing]] = {}
+        for listing in catalog:
+            self.by_teacher.setdefault(normalized(listing.teacher), []).append(listing)
+
+    def for_row(self, row: Section) -> list[Listing]:
+        if not row.teacher or not self.by_teacher:
+            return []
+        key = (row.code, row.name, row.teacher)
+        if key not in self.matches:
+            self.matches[key] = relevant(row, self.by_teacher.get(normalized(row.teacher), []))
+        return self.matches[key]
+
+
 def primary(options: list[Listing]) -> Listing | None:
     direct = [i for i in options if i.relation in ("exact", "legacy")]
     return next((i for i in direct if i.rating is not None), next(iter(direct), None))

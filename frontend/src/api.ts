@@ -108,10 +108,10 @@ export const api = {
     file<ImportPreview>(importPath(input, { preview: "true" }), input.data),
   import: (input: ImportInput, confirmation: string) =>
     file<Overview>(importPath(input, { confirmation }), input.data),
-  async export(term: string, kind: Kind, sections: string[]) {
+  async export(term: string, kind: Kind, sections: string[], version: number) {
     const res = await request("export?term=" + term + "&kind=" + kind, {
       method: "POST",
-      body: JSON.stringify({ sections }),
+      body: JSON.stringify({ sections, version }),
       headers: { "Content-Type": "application/json" },
     });
     const url = URL.createObjectURL(await res.blob());
