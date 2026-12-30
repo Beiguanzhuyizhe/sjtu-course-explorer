@@ -73,7 +73,7 @@ export function App() {
         {failure ? (
           <>
             <p>{failure}</p>
-            <button className="button" onClick={refresh}>
+            <button className="button" onClick={() => refresh()}>
               重试连接
             </button>
           </>

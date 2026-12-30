@@ -50,7 +50,7 @@ export function ImportForm({
       setKind(kindInput);
       navigate("courses");
       notice("开课表已更新");
-      await refresh();
+      await refresh({ discard: true });
     } catch (e) {
       show(null);
       fail(errorText(e));

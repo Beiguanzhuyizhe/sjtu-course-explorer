@@ -23,15 +23,19 @@ def home() -> Path:
     return Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "course-tide"
 
 
-def show(port: int, browser: bool, *, running=False):
+def _message(text: str):
     # The frozen app can inherit an ANSI code page when stdout is a pipe.
-    # Preserve terminal settings, but always emit the redirected banner as UTF-8.
-    if isinstance(sys.stdout, io.TextIOWrapper) and not sys.stdout.isatty():
-        sys.stdout.reconfigure(encoding="utf-8")
+    stream = sys.stdout
+    if isinstance(stream, io.TextIOWrapper) and not stream.isatty() and stream.encoding != "utf-8":
+        stream.reconfigure(encoding="utf-8")
+    print(text, flush=True)
+
+
+def show(port: int, browser: bool, *, running=False):
     url = f"http://127.0.0.1:{port}/"
-    print(f"课海 · Course Tide  {url}", flush=True)
+    _message(f"课海 · Course Tide  {url}")
     if not running:
-        print("保留窗口以继续使用，按 Ctrl+C 退出。", flush=True)
+        _message("保留窗口以继续使用，按 Ctrl+C 退出。")
     if browser:
         webbrowser.open(url)
 
@@ -48,7 +52,7 @@ async def serve(options):
         except OSError:
             if not options.port:
                 raise
-            print("指定端口正在使用，改用系统分配的端口。", flush=True)
+            _message("指定端口正在使用，改用系统分配的端口。")
             sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         server = uvicorn.Server(

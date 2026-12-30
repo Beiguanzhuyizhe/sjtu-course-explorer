@@ -27,7 +27,7 @@ export type UI = {
   navigate: (route: Route) => void;
   view: (c: Pick<Candidate, "row">) => void;
   back: () => void;
-  refresh: () => Promise<void>;
+  refresh: (options?: { discard?: boolean }) => Promise<void>;
   toggle: (c: Candidate) => Promise<void>;
   sync: (mode: SyncMode, kinds?: Kind[]) => Promise<void>;
   run: <T>(fn: () => Promise<T>, success?: string) => Promise<T | undefined>;

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -42,13 +43,33 @@ def server_command(tmp_path: Path):
 
 
 @pytest.fixture
-def localhost(tmp_path_factory):
+def occupied_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        yield sock.getsockname()[1]
+
+
+@pytest.fixture
+def localhost(tmp_path_factory, occupied_port):
     root = tmp_path_factory.mktemp("ui")
     workspace = root / "临时用户"
-    args = [*server_command(root), "--no-browser", "--data-dir", str(workspace), "--port", "0"]
+    args = [
+        *server_command(root),
+        "--no-browser",
+        "--data-dir",
+        str(workspace),
+        "--port",
+        str(occupied_port),
+    ]
     env = {k: v for k, v in os.environ.items() if not k.startswith("COURSE_TIDE_")}
     popen_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    with subprocess.Popen(args, env=env, creationflags=popen_flags) as server:
+    env["PYTHONIOENCODING"] = "cp1252"
+    log = root / "startup.log"
+    with (
+        log.open("wb") as output,
+        subprocess.Popen(args, env=env, creationflags=popen_flags, stdout=output) as server,
+    ):
         try:
             address = workspace / "local-instance.json"
             for _ in range(600):
@@ -57,11 +78,12 @@ def localhost(tmp_path_factory):
                     break
                 time.sleep(0.05)
             data = json.loads(address.read_text(encoding="ascii"))
+            assert data["port"] != occupied_port
             local = "http://127.0.0.1:" + str(data["port"])
             again = subprocess.run(
                 args,
                 timeout=15,
-                env={**env, "PYTHONIOENCODING": "cp1252"},
+                env=env,
                 capture_output=True,
                 creationflags=popen_flags,
                 check=False,
@@ -69,10 +91,22 @@ def localhost(tmp_path_factory):
             assert again.returncode == 0, again.stderr.decode("utf8", errors="replace")
             assert local.encode("ascii") in again.stdout
             assert "课海" in again.stdout.decode("utf8")
+            first = log.read_text(encoding="utf8")
+            assert "指定端口正在使用" in first and "课海" in first and local in first
             yield local
         finally:
             if server.poll() is None:
-                server.terminate()
+                if os.name == "nt" and not os.getenv("COURSE_TIDE_ZIP"):
+                    # Windows venv launchers delegate to a child that holds the workspace lock.
+                    subprocess.run(
+                        ["taskkill.exe", "/T", "/F", "/PID", str(server.pid)],
+                        check=True,
+                        capture_output=True,
+                        timeout=12,
+                        creationflags=popen_flags,
+                    )
+                else:
+                    server.terminate()
                 server.wait(timeout=12)
 
 
@@ -299,6 +333,36 @@ def test_ui_journey(browser_ctx, localhost):
     assert not state["profile"]["schedule"]["entries"] and not state["tables"]
     assert not errors, errors
     second.close()
+    pg.close()
+
+
+def test_import_hides_old_rows_until_new_course_list_arrives(browser_ctx):
+    pg = browser_ctx.new_page()
+    pg.goto("/#home?term=" + TERM)
+    import_tables(pg, "elective")
+    expect(button(pg, "加入试排 机器人实验")).to_be_visible()
+    navigate(pg, "sources")
+    button(pg, "导入教务导出文件").click()
+    dialog = pg.get_by_role("dialog")
+    rows = catalog(TERM, "elective").decode().replace("机器人实验", "机器人设计")
+    dialog.locator("input[type=file]").set_input_files(
+        {"name": "new.csv", "mimeType": "text/csv", "buffer": rows.encode()}
+    )
+    pending = []
+    pg.route("**/api/courses?*", lambda route: pending.append(route))
+    with pg.expect_request("**/api/courses?*"):
+        button(dialog, "导入").click()
+    pg.wait_for_url("**/#courses*")
+    pg.evaluate("() => new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))")
+    assert not button(pg, "加入试排 机器人实验").is_visible()
+    assert pending
+    for route in pending:
+        route.continue_()
+    pg.unroute("**/api/courses?*")
+    with pg.expect_response("**/api/plan?*") as response:
+        button(pg, "加入试排 机器人设计").click()
+    assert response.value.ok
+    expect(button(pg, "移出试排 机器人设计")).to_be_visible()
     pg.close()
 
 

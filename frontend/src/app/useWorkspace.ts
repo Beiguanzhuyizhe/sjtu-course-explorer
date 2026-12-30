@@ -13,7 +13,9 @@ export function useWorkspace(term: string, kind: Kind) {
   const stamp = useRef(0);
   const current = useRef({ term, kind });
   current.current = { term, kind };
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { discard?: boolean }) => {
+    // A replaced catalog must disappear before click handlers can reuse its version.
+    if (options?.discard) data(null);
     const ticket = ++stamp.current,
       scope = current.current;
     try {
