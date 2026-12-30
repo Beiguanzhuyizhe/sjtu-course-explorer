@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from ..domain.advice import Pick
 from ..domain.interests import Preferences
 from ..domain.model import Kind, Listing, Record, Schedule, Snapshot, Term, normalized, now, prior
+from ..domain.plans import PlanChecks
 from ..domain.reviews import Focus
 
 
@@ -110,19 +111,28 @@ class Store:
             term=term, schedule=Schedule(term=term)
         )
 
-    def put_profile(self, p: Profile):
+    def checks(self, term: Term) -> PlanChecks:
+        return self._get(term, "plan-checks", PlanChecks) or PlanChecks()
+
+    def _save_with_checks(self, term: Term, name: str, value: Record, checks: PlanChecks | None):
+        records = [(term, name, value)]
+        if checks is not None:
+            records.append((term, "plan-checks", checks))
+        self._write(records)
+
+    def put_profile(self, p: Profile, checks: PlanChecks | None = None):
         if p.term != p.schedule.term:
             raise ValueError("课表与当前学期不符")
-        self._write([(p.term, "profile", p)])
+        self._save_with_checks(p.term, "profile", p, checks)
 
     def pair(self, term: Term, kind: Kind) -> Pair | None:
         return self._get(term, kind, Pair)
 
-    def put_pair(self, pair: Pair):
+    def put_pair(self, pair: Pair, checks: PlanChecks | None = None):
         cur, old = pair.current, pair.history
         if old and (old.term != prior(cur.term) or old.kind != cur.kind):
             raise ValueError("上年同期的学期或课程性质不匹配")
-        self._write([(cur.term, cur.kind, pair)])
+        self._save_with_checks(cur.term, cur.kind, pair, checks)
 
     def save_listings(self, items: Iterable[Listing]):
         items = list(items)

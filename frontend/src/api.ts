@@ -93,8 +93,8 @@ export const api = {
       assist,
       kind,
     }),
-  plan: (term: string, pick: PickRef, enabled: boolean) =>
-    post<Overview>("plan?term=" + term, { ...pick, enabled }),
+  plan: (term: string, pick: PickRef, enabled: boolean, version: number) =>
+    post<Overview>("plan?term=" + term, { ...pick, enabled, version }),
   detail: (term: string, pick: PickRef) =>
     post<Detail>("detail?term=" + term, pick),
   reviews: (term: string, pick: PickRef, force = false) =>

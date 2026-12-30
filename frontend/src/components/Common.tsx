@@ -223,7 +223,20 @@ export function TrialButton({
   item: Candidate;
   large?: boolean;
 }) {
-  const { toggle } = useApp();
+  const { toggle, overview, navigate } = useApp();
+  const pending = overview.pending.find(
+    (p) => p.section === item.row.section && p.kind === item.row.kind,
+  );
+  if (pending)
+    return (
+      <button
+        className="button"
+        title={pending.reason}
+        onClick={() => navigate("schedule")}
+      >
+        核对试排
+      </button>
+    );
   return (
     <button
       className={
@@ -239,7 +252,9 @@ export function TrialButton({
             : "加入试排"
       }
       onClick={() => toggle(item)}
-      disabled={item.row.time_uncertain && !item.planned}
+      disabled={
+        (item.row.time_uncertain || !item.row.meetings.length) && !item.planned
+      }
     >
       {item.planned ? <Check size={17} /> : <Plus size={17} />}
       {large && (item.planned ? "移出试排" : "加入试排")}

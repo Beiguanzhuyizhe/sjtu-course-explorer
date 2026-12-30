@@ -342,6 +342,7 @@ function App() {
           term,
           { section: c.row.section, kind: c.row.kind },
           !c.planned,
+          overview.version,
         ),
       c.planned
         ? "已移出试排"

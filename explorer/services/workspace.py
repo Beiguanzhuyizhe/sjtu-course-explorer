@@ -5,15 +5,17 @@ from __future__ import annotations
 from collections import defaultdict
 from hashlib import sha256
 
-from ..domain.advice import Pick, build_advice, planned_sections
+from ..domain.advice import Pick, build_advice
 from ..domain.model import Kind, Section, Term, normalized
+from ..domain.plans import key as plan_key
+from ..domain.plans import reference, resolve_plans
 from ..domain.reviews import digest, evidence_sentence, relevant
 from ..storage.store import Store
 
 
 def plans(store: Store, term: Term):
     snapshots = [p.current for k in ("elective", "general") if (p := store.pair(term, k))]
-    return planned_sections(snapshots, store.profile(term).planned)
+    return resolve_plans(snapshots, store.profile(term).planned, store.checks(term))
 
 
 def list_courses(store: Store, term: Term, kind: Kind):
@@ -26,7 +28,7 @@ def list_courses(store: Store, term: Term, kind: Kind):
         pair.current,
         pair.history,
         person.schedule,
-        plans(store, term),
+        plans(store, term).active,
         person.interests,
         listings,
         set(pair.rating_status.results),
@@ -67,15 +69,18 @@ def get_section(store: Store, term: Term, pick: Pick) -> Section:
 
 def set_pick(store: Store, term: Term, pick: Pick, enabled: bool):
     person = store.profile(term)
+    checks = store.checks(term)
     if enabled:
         item = get_section(store, term, pick)
         if item.time_uncertain or not item.meetings:
             raise ValueError("上课时间未确认，暂时无法试排。")
+        checks.entries[plan_key(pick)] = reference(item)
         if pick not in person.planned:
             person.planned.append(pick)
     else:
+        checks.entries.pop(plan_key(pick), None)
         person.planned = [p for p in person.planned if p != pick]
-    store.put_profile(person)
+    store.put_profile(person, checks)
 
 
 def summary_key(row: Section, focus: str, items):
@@ -150,5 +155,7 @@ def overview(store: Store, term: Term):
         "saved_terms": store.terms(),
         "profile": person,
         "tables": tables,
-        "plans": saved,
+        "plans": saved.active,
+        "pending": saved.pending,
+        "version": store.version,
     }

@@ -181,9 +181,6 @@ export function Timetable() {
   const maxWeek = Math.max(18, ...events.flatMap((x) => x.weeks));
   const hasWeekend = events.some((x) => x.day > 5);
   const show = weekend ?? hasWeekend;
-  const expired = overview.profile.planned.filter(
-    (p) => !plans.some((r) => r.kind === p.kind && r.section === p.section),
-  );
   const conflicts = events.filter((x, i) =>
     events.some((y, j) => j > i && intersects(x, y)),
   );
@@ -214,7 +211,12 @@ export function Timetable() {
     showWeekend(null);
   }
   async function remove(kind: Section["kind"], section: string) {
-    if (await run(() => api.plan(term, { kind, section }, false), "已移出试排"))
+    if (
+      await run(
+        () => api.plan(term, { kind, section }, false, overview.version),
+        "已移出试排",
+      )
+    )
       await refresh();
   }
   return (
@@ -351,7 +353,7 @@ export function Timetable() {
             </p>
           )}
           {plans.map((s) => (
-            <div className="plan-item between" key={s.section}>
+            <div className="plan-item between" key={s.kind + s.section}>
               <div>
                 <button
                   className="schedule-course"
@@ -372,9 +374,45 @@ export function Timetable() {
               </button>
             </div>
           ))}
-          {expired.map((s) => (
-            <div className="plan-item between" key={s.section}>
-              <p>{s.section} 已不在开课表</p>
+          {overview.pending.map((s) => (
+            <div className="plan-item between" key={s.kind + s.section}>
+              <div>
+                <p>
+                  {s.section} · {s.reason}
+                </p>
+                {s.row && (
+                  <p>
+                    {s.row.name}　{s.row.teacher}　
+                    {s.row.meetings
+                      .map((m) => period(m) + " " + weeks(m.weeks))
+                      .join("、")}
+                  </p>
+                )}
+                {s.row &&
+                  !s.row.time_uncertain &&
+                  s.row.meetings.length > 0 && (
+                    <button
+                      className="button"
+                      onClick={async () => {
+                        if (
+                          await run(
+                            () =>
+                              api.plan(
+                                term,
+                                { kind: s.kind, section: s.section },
+                                true,
+                                overview.version,
+                              ),
+                            "已确认新安排",
+                          )
+                        )
+                          await refresh();
+                      }}
+                    >
+                      确认新安排
+                    </button>
+                  )}
+              </div>
               <button onClick={() => remove(s.kind, s.section)}>移除</button>
             </div>
           ))}

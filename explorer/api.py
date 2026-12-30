@@ -38,6 +38,7 @@ class Key(Record):
 
 class PlanEdit(Pick):
     enabled: bool
+    version: int | None = None
 
 
 class ExportOptions(Record):
@@ -207,6 +208,8 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
 
     @app.post("/api/plan")
     async def plan(term: Term, edit: PlanEdit):
+        if edit.version is not None and store.version != edit.version:
+            raise HTTPException(409, "课程数据已更新，请刷新后核对试排。")
         set_pick(store, term, Pick(kind=edit.kind, section=edit.section), edit.enabled)
         return overview(store, term)
 

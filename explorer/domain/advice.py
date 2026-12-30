@@ -46,11 +46,6 @@ class Candidate(Record):
     checked: bool
 
 
-def planned_sections(snapshots: list[Snapshot], picks: list[Pick]) -> list[Section]:
-    lookup = {(s.kind, s.section): s for snap in snapshots for s in snap.rows}
-    return [lookup[(p.kind, p.section)] for p in picks if (p.kind, p.section) in lookup]
-
-
 def as_entries(s: Section) -> list[Commitment]:
     return [Commitment(name=s.name, **slot.model_dump()) for slot in s.meetings]
 

@@ -8,6 +8,7 @@ from hashlib import sha256
 from ..connectors.catalog import read_catalog
 from ..connectors.progress import Roll, crosswalk
 from ..domain.model import Kind, Section, Snapshot, normalized, prior
+from ..domain.plans import reference
 from ..storage.store import Pair, SearchStatus, Store
 
 
@@ -67,7 +68,12 @@ def replace_current(store: Store, current: Snapshot, history: Snapshot | None) -
         state.results = [k for k in state.results if k in valid]
         state.complete = bool(valid and valid.issubset(state.results))
     updated = Pair(current=current, history=history, rating_status=state)
-    store.put_pair(updated)
+    picks = store.profile(current.term).planned
+    checks = None
+    if picks:
+        checks = store.checks(current.term)
+        checks.before_replace(picks, old.current if old else None, current)
+    store.put_pair(updated, checks)
     return updated
 
 
@@ -107,14 +113,7 @@ def preview_import(
                 continue
             was = before.get(pick.section)
             now = after.get(pick.section)
-            if (
-                was is None
-                or now is None
-                or any(
-                    getattr(was, k) != getattr(now, k)
-                    for k in ("name", "teacher", "code", "meetings", "time_uncertain")
-                )
-            ):
+            if was is None or now is None or reference(was) != reference(now):
                 affected.append(pick.section)
     # Recompute on confirmation. No uploaded contents or preview state is retained.
     scope = [store.generation, store.version, term, snapshot.kind, previous, scoped, ext]

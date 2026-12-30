@@ -76,6 +76,8 @@ export type Overview = {
   term: string;
   saved_terms: string[];
   plans: Section[];
+  version: number;
+  pending: (PickRef & { reason: string; row: Section | null })[];
   profile: {
     term: string;
     schedule: Schedule;
