@@ -7,13 +7,13 @@ from contextlib import suppress
 
 from playwright.async_api import Error
 
-from ..connectors.catalog import merge_updates
 from ..connectors.progress import Roll, progress_page, public_sections
 from ..connectors.school import Progress, SourceError, query_timetable
 from ..connectors.seat_counts import attach_counts
 from ..connectors.selection import opened_tables, selection_rows, visible_seats
 from ..connectors.session import reader
 from ..domain.model import Kind, Snapshot, Term, prior
+from ..domain.seat_updates import Totals, merge_updates
 from ..storage.store import Pair, Store
 from .catalog import comparative_rows, make_current, replace_current
 from .connection import Connection
@@ -118,8 +118,9 @@ async def refresh_catalogs(
                 shown = selection_rows(tables.get(kind, []), term, kind, base=current)
                 extra = attach_counts(current, shown, counts)
                 if extra:
-                    current = merge_updates(current, extra)
-                    warn(f"自主选课核对了 {len(extra.rows)} 个班，未匹配班级仍按开课表计算。")
+                    totals = Totals()
+                    current = merge_updates(current, extra, totals)
+                    warn("自主选课" + totals.describe() + "。未匹配班级仍按开课表计算。")
                 else:
                     warn("自主选课页没有可按本学期完整班号核对的余量。")
             except ValueError:
@@ -139,7 +140,7 @@ async def update_opened(connection: Connection, store: Store, term: Term, kinds:
     if not tables and not counts:
         raise SourceError("请在专用窗口打开自主选课，点查询、展开教学班，再于两分钟内核对。")
     changes = []
-    count = 0
+    totals = Totals()
     for kind in kinds:
         pair = store.pair(term, kind)
         if not pair:
@@ -148,16 +149,12 @@ async def update_opened(connection: Connection, store: Store, term: Term, kinds:
         extra = attach_counts(pair.current, shown, counts)
         if not extra:
             continue
-        fresh = merge_updates(pair.current, extra)
-        # An update to a few rows must never change the age of the whole catalog.
-        fresh.observed = pair.current.observed
-        fresh.source = pair.current.source
+        fresh = merge_updates(pair.current, extra, totals)
         changes.append((fresh, pair.history))
-        count += len(extra.rows)
-    if not count:
+    if not changes:
         raise SourceError("已打开的表格未匹配本学期教学班或没有明确余量字段，原记录已保留。")
     await connection.refresh()
     connection.require(school=True)
     for fresh, history in changes:
         replace_current(store, fresh, history)
-    return count
+    return totals

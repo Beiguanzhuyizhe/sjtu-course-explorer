@@ -25,6 +25,43 @@ SEAT_FIELDS = {"remaining", "capacity", "eligibility"}
 Tables = list[dict]
 
 
+def _matched(record, term, term_confirmed, index):
+    section = val(record, "section")
+    stamp = SECTION_TERM.search(section)
+    if stamp and stamp[0] != term:
+        return None
+    if not stamp and not term_confirmed:
+        return None
+    code = val(record, "code").upper()
+    if code and section.isdigit() and len(section) <= 4:
+        section = f"({term})-{code}-{section.zfill(2)}"
+    if index is not None:
+        ref = index.get(section)
+        if not ref or (code and code != ref.code):
+            return None
+        name = val(record, "name")
+        if name and normalized(name) != normalized(ref.name):
+            return None
+        record.update(课程号=ref.code, 课程名称=ref.name, 教学班名称=ref.section)
+    if not (val(record, "code") and val(record, "name") and section):
+        return None
+    return record
+
+
+def _records(table):
+    heads = [clean_header(t) for t in table["heads"]]
+    fields = [KEYS[h] for h in heads if h in KEYS]
+    if (
+        "section" not in fields
+        or not SEAT_FIELDS.intersection(fields)
+        or len(fields) != len(set(fields))
+    ):
+        return
+    for line in table["rows"]:
+        if len(line) == len(heads):
+            yield dict(zip(heads, line, strict=True))
+
+
 def selection_rows(
     tables: Tables,
     term: str,
@@ -36,40 +73,13 @@ def selection_rows(
     """Resolve nested section tables by exact, term-specific identifier in the official roster."""
     if base and (base.term, base.kind) != (term, kind):
         raise ValueError("余量核对的学期或类别不匹配")
-    index = {row.section: row for row in base.rows} if base else {}
-    rows = []
-    for table in tables:
-        heads = [clean_header(t) for t in table["heads"]]
-        fields = {KEYS[h] for h in heads if h in KEYS}
-        if "section" not in fields or not fields & SEAT_FIELDS:
-            continue
-        relevant_heads = [h for h in heads if h in KEYS]
-        if len(relevant_heads) != len(set(relevant_heads)):
-            continue
-        for line in table["rows"]:
-            if len(line) != len(heads):
-                continue
-            record = dict(zip(heads, line, strict=True))
-            section = val(record, "section")
-            stamp = SECTION_TERM.search(section)
-            if stamp and stamp[0] != term:
-                continue
-            if not stamp and not term_confirmed:
-                continue
-            code = val(record, "code").upper()
-            if code and section.isdigit() and len(section) <= 4:
-                section = f"({term})-{code}-{section.zfill(2)}"
-            if base:
-                ref = index.get(section)
-                if not ref or (code and code != ref.code):
-                    continue
-                name = val(record, "name")
-                if name and normalized(name) != normalized(ref.name):
-                    continue
-                record.update(课程号=ref.code, 课程名称=ref.name, 教学班名称=ref.section)
-            if not (val(record, "code") and val(record, "name") and section):
-                continue
-            rows.append(record)
+    index = {r.section: r for r in base.rows} if base else None
+    rows = [
+        hit
+        for table in tables
+        for record in _records(table)
+        if (hit := _matched(record, term, term_confirmed, index))
+    ]
     if not rows:
         return None
     snap = read_catalog(rows, term, kind, SOURCE, scoped=True, allow_empty=True)
@@ -78,7 +88,7 @@ def selection_rows(
         for row in snap.rows
         if (row.capacity is not None or row.remaining is not None or row.eligibility != "unknown")
         and not (
-            base
+            index is not None
             and row.teacher
             and index[row.section].teacher
             and normalized(row.teacher) != normalized(index[row.section].teacher)

@@ -7,8 +7,11 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-from explorer.domain.model import Kind, Section, Snapshot, check_term, normalized, now
+from explorer.domain.model import Kind, Section, Snapshot, check_term, now
 from explorer.domain.schedule import parse_meetings
+from explorer.domain.seat_updates import merge_updates
+
+__all__ = ["KEYS", "SECTION_TERM", "clean_header", "merge_updates", "read_catalog", "val"]
 
 # Ambiguous names such as 可选人数 and 课容量 (course rather than section) are
 # intentionally not used as a personal seat count.
@@ -266,60 +269,5 @@ def read_catalog(
         source=source,
         observed=stamp,
         complete=not issues,
-        warnings=warnings,
-    )
-
-
-def merge_updates(base: Snapshot, fresh: Snapshot) -> Snapshot:
-    """Supplement a catalog from an explicit selection table, never by title alone."""
-    if (base.term, base.kind) != (fresh.term, fresh.kind):
-        raise ValueError("不能跨学期或跨课程类型合并")
-    info = {r.section: r for r in fresh.rows}
-    result = []
-    warnings = list(dict.fromkeys(base.warnings + fresh.warnings))
-    for item in base.rows:
-        other = info.pop(item.section, None)
-        if not other:
-            result.append(item)
-            continue
-        if (
-            item.code != other.code
-            or normalized(item.name) != normalized(other.name)
-            or (
-                item.teacher
-                and other.teacher
-                and normalized(item.teacher) != normalized(other.teacher)
-            )
-        ):
-            raise ValueError("教学班标识与课程或教师不匹配，请核对数据来源")
-        updates = {
-            k: getattr(other, k)
-            for k in ("capacity", "enrolled", "remaining")
-            if getattr(other, k) is not None
-        }
-        if ("enrolled" in updates or "capacity" in updates) and "remaining" not in updates:
-            updates["remaining"] = None
-        if other.eligibility != "unknown":
-            updates["eligibility"] = other.eligibility
-        if not item.teacher and other.teacher:
-            updates["teacher"] = other.teacher
-        if not item.meetings and other.meetings:
-            updates.update(
-                when=other.when, meetings=other.meetings, time_uncertain=other.time_uncertain
-            )
-        if not item.location and other.location:
-            updates["location"] = other.location
-        if other.note and other.note not in item.note:
-            updates["note"] = "；".join(filter(None, (item.note, other.note)))
-        if any(key in updates for key in ("enrolled", "capacity", "remaining")):
-            updates.update(source=other.source, observed=other.observed)
-        result.append(item.model_copy(update=updates))
-    result.extend(info.values())
-    return Snapshot(
-        term=base.term,
-        kind=base.kind,
-        rows=result,
-        source=base.source + " + " + fresh.source,
-        complete=base.complete and fresh.complete,
         warnings=warnings,
     )

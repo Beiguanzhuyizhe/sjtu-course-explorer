@@ -73,8 +73,8 @@ class Sync:
     async def run(self, req: Request):
         try:
             if req.mode == "visible":
-                count = await update_opened(self.connection, self.store, req.term, req.kinds)
-                self.job.message = f"已从自主选课页面核对 {count} 个班，其余班级保持原记录。"
+                totals = await update_opened(self.connection, self.store, req.term, req.kinds)
+                self.job.message = "自主选课页面" + totals.describe() + "。其余班级保持原记录。"
                 return
             if req.mode in ("all", "numbers"):
                 req.kinds = await refresh_catalogs(
