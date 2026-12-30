@@ -10,7 +10,7 @@ from ..connectors.deepseek import AIError, DeepSeek
 from ..domain.advice import Pick
 from ..domain.interests import parse_interests
 from ..domain.model import Kind, Record, Term
-from ..domain.reviews import Focus, relevant
+from ..domain.reviews import Focus, relevant, review_evidence
 from ..storage.store import Store, Summary
 from .workspace import get_section, summary_key
 
@@ -43,14 +43,11 @@ async def save_interests(store: Store, term: Term, ai: DeepSeek, request: Intere
 async def summarize(store: Store, term: Term, pick: Pick, client: DeepSeek):
     row = get_section(store, term, pick)
     focus = store.profile(term).focus_for(pick.kind)
-    items = relevant(row, store.listings())
-    usable = [i for i in items if i.relation != "teacher" and i.reviews]
-    if not usable:
-        usable = [i for i in items if i.relation == "teacher"]
-    reviews = {r.id: r.text for i in usable for r in i.reviews if r.text.strip()}
+    items = relevant(row, store.listings(row.teacher))
+    reviews = [r.text for _, r in review_evidence(items)]
     if len(reviews) < 3:
         return
-    ref = summary_key(row, focus, items)
+    ref = summary_key(row, focus, items, client.model)
     if not store.summary(ref):
-        brief = await asyncio.to_thread(client.summarize, list(reviews.values()), focus)
+        brief = await asyncio.to_thread(client.summarize, reviews, focus)
         store.save_summary(ref, Summary(points=brief, fingerprint=ref))

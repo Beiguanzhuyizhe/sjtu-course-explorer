@@ -98,3 +98,48 @@ def test_focus_and_saved_evidence(tmp_path):
     assert store.profile(TERM).focus_for("elective") == "learning"
     assert store.profile(TERM).focus_for("general") == "balanced"
     assert detail(store, TERM, pick)["digest"].source == "本地统计"
+
+
+def test_conflicting_review_bodies_use_same_source_for_summary_and_excerpt(tmp_path):
+    from types import SimpleNamespace
+
+    from explorer.domain.reviews import digest, relevant
+    from explorer.services.ai import summarize
+
+    store = Store(tmp_path)
+    snap = read_catalog([course()], TERM, "general", "fixture")
+    store.put_pair(Pair(current=snap))
+    row = snap.rows[0]
+    pick = Pick(kind=row.kind, section=row.section)
+
+    def item(i, code, ids):
+        return Listing(
+            id=i,
+            code=code,
+            title=row.name,
+            teacher=row.teacher,
+            count=len(ids),
+            reviews=[Review(id=n, text=f"作业要求明确，合成版本{i}，示例{n}") for n in ids],
+        )
+
+    direct = item(8, row.code, [1, 2])
+    older = item(1, "OTHER", [3, 1])
+    store.save_listings([older, direct])
+    options = relevant(row, [older, direct])
+    calls = []
+    client = SimpleNamespace(
+        model="test-v1", summarize=lambda texts, focus: calls.append(texts) or ["合成结果"]
+    )
+    asyncio.run(summarize(store, TERM, pick, client))
+    assert calls == [[direct.reviews[0].text, direct.reviews[1].text, older.reviews[0].text]]
+    assert {e.review.text for e in digest(options).highlights} == set(calls[0])
+    assert detail(store, TERM, pick, client.model)["digest"].summary == ["合成结果"]
+    assert detail(store, TERM, pick, "test-v2")["digest"].source == "本地统计"
+    key = summary_key(row, "workload", options)
+    direct.reviews.reverse()
+    store.save_listings([direct])
+    asyncio.run(summarize(store, TERM, pick, client))
+    assert len(calls) == 1
+    assert summary_key(row, "workload", list(reversed(options))) == key
+    direct.reviews[0].text = "不同的正文"
+    assert summary_key(row, "workload", options) != key

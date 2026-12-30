@@ -109,39 +109,46 @@ def _quality(entry: Excerpt, focus: Focus) -> float:
     )
 
 
+def sources(options: list[Listing]) -> list[Listing]:
+    direct = [i for i in options if i.relation in ("exact", "legacy") and (i.count or i.reviews)]
+    return direct or [i for i in options if i.relation == "teacher"]
+
+
+def review_evidence(options: list[Listing]) -> list[tuple[Listing, Review]]:
+    """Current course first, then use stable provenance, even on conflicting duplicate IDs."""
+    chosen = {}
+    ordered = sorted(sources(options), key=lambda i: (i.relation != "exact", i.id))
+    for listing in ordered:
+        for review in sorted(listing.reviews, key=lambda r: (r.id, r.text)):
+            if review.text.strip():
+                chosen.setdefault(review.id, (listing, review))
+    return [chosen[k] for k in sorted(chosen)]
+
+
 def evidence_sentence(source: list[Listing], focus: Focus) -> str:
     """Return a whole, attributed sentence without turning one review into a consensus."""
     priority = PREFERRED[focus]
     choices = []
-    for listing in source:
+    for listing, review in review_evidence(source):
         if listing.relation not in ("exact", "legacy"):
             continue
-        for review in listing.reviews:
-            for raw in re.split(r"(?<=[。！!?？])|\n+", review.text):
-                text = raw.strip()
-                if not 10 <= len(text) <= 94 or re.search(r"https?://|\d{7}", text):
-                    continue
-                matched = sum(bool(PATTERNS[k].search(text)) for k in priority)
-                if matched:
-                    score = (matched, listing.relation == "exact", min(len(text), 47))
-                    choices.append((score, text))
+        for raw in re.split(r"(?<=[。！!?？])|\n+", review.text):
+            text = raw.strip()
+            if not 10 <= len(text) <= 94 or re.search(r"https?://|\d{7}", text):
+                continue
+            matched = sum(bool(PATTERNS[k].search(text)) for k in priority)
+            if matched:
+                score = (matched, listing.relation == "exact", min(len(text), 47))
+                choices.append((score, text))
     return max(choices)[1] if choices else ""
 
 
 def digest(options: list[Listing], focus: Focus = "learning") -> Digest:
-    listings = [i for i in options if i.relation in ("exact", "legacy") and (i.count or i.reviews)]
-    other = not listings
-    if other:
-        listings = [i for i in options if i.relation == "teacher"]
-    data = {}
-    for source in listings:
-        for review in source.reviews:
-            if review.text.strip():
-                data.setdefault(
-                    review.id,
-                    Excerpt(review=review, listing_id=source.id, themes=themes(review.text)),
-                )
-    population = list(data.values())
+    listings = sources(options)
+    population = [
+        Excerpt(review=review, listing_id=source.id, themes=themes(review.text))
+        for source, review in review_evidence(listings)
+    ]
     pool = sorted(population, key=lambda e: _quality(e, focus), reverse=True)
     picks = []
     while pool and len(picks) < 3:
@@ -151,12 +158,18 @@ def digest(options: list[Listing], focus: Focus = "learning") -> Digest:
         pool.remove(winner)
     result = Digest(
         total=sum(max(x.count, len(x.reviews)) for x in listings),
-        known=len(data),
+        known=len(population),
         highlights=picks,
-        from_other_courses=bool(other and listings),
+        from_other_courses=bool(listings and listings[0].relation == "teacher"),
     )
-    if len(data) < 3:
+    if len(population) < 3:
         return result
+    result.summary = _summarize_themes(population, focus)
+    return result
+
+
+def _summarize_themes(population: list[Excerpt], focus: Focus):
+    summary = []
     # Count reviews, not mentions, and use original sentences as evidence.
     # This also avoids assigning sentiment to an entire class from one quote.
     ordered = dict.fromkeys((*PREFERRED[focus], "提醒", *TAGS))
@@ -173,15 +186,15 @@ def digest(options: list[Listing], focus: Focus = "learning") -> Digest:
                     sentences.append((len(themes(text)) + min(65, len(text)) / 40, text))
         if sentences:
             sentence = max(sentences)[1]
-            result.summary.append(f"{theme} · {len(tagged)}/{len(data)} 条提及　「{sentence}」")
+            summary.append(f"{theme} · {len(tagged)}/{len(population)} 条提及　「{sentence}」")
             used.add(sentence)
         if len(used) >= 4:
             break
-    if not result.summary:
-        result.summary = [
+    if not summary:
+        summary = [
             " · ".join(
                 f"{key} {sum(key in item.themes for item in population)} 条"
                 for key in PREFERRED[focus]
             )
         ]
-    return result
+    return summary

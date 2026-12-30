@@ -176,22 +176,22 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
 
     @app.get("/api/courses")
     async def courses(term: Term, kind: Kind):
-        return list_courses(store, term, kind)
+        return list_courses(store, term, kind, ai.model)
 
     @app.post("/api/detail")
     async def read_detail(term: Term, pick: Pick):
-        return detail(store, term, pick)
+        return detail(store, term, pick, ai.model)
 
     @app.post("/api/reviews")
     async def reviews(term: Term, pick: Pick, force: bool = False):
         await syncing.read_reviews(get_section(store, term, pick), force)
-        return detail(store, term, pick)
+        return detail(store, term, pick, ai.model)
 
     @app.post("/api/summary")
     async def summary(term: Term, pick: Pick):
         async with ai_lock:
             await summarize(store, term, pick, ai)
-            return detail(store, term, pick)
+            return detail(store, term, pick, ai.model)
 
     @app.post("/api/key")
     async def set_key(data: Key):
@@ -283,7 +283,7 @@ def create_app(folder: Path, frontend: Path | None = None) -> FastAPI:
     async def export(term: Term, kind: Kind, options: ExportOptions):
         if options.version is not None and options.version != store.version:
             raise HTTPException(409, "课程数据已更新，请刷新筛选结果后再导出。")
-        rows = list_courses(store, term, kind)
+        rows = list_courses(store, term, kind, ai.model)
         if options.sections is not None:
             indexed = {item.row.section: item for item in rows}
             rows = [indexed[key] for key in dict.fromkeys(options.sections) if key in indexed]

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from hashlib import sha256
 
+from ..connectors.deepseek import DEFAULT_MODEL
 from ..domain.advice import Pick, build_advice
 from ..domain.model import Kind, Section, Term, normalized
 from ..domain.plans import ResolvedPlans, reference, resolve_plans
 from ..domain.plans import key as plan_key
-from ..domain.reviews import ReviewIndex, digest, evidence_sentence, relevant
+from ..domain.reviews import ReviewIndex, digest, evidence_sentence, relevant, review_evidence
 from ..storage.store import Pair, Profile, Store
 
 
@@ -31,7 +33,7 @@ class TermData:
         return cls(person, pairs, plans)
 
 
-def list_courses(store: Store, term: Term, kind: Kind):
+def list_courses(store: Store, term: Term, kind: Kind, model=DEFAULT_MODEL):
     data = TermData.load(store, term)
     pair = data.pairs.get(kind)
     if not pair:
@@ -57,7 +59,7 @@ def list_courses(store: Store, term: Term, kind: Kind):
         source = [m for m in matches if m.relation != "teacher" and m.reviews]
         if not source:
             continue
-        keys[row.section] = summary_key(row, focus, matches)
+        keys[row.section] = summary_key(row, focus, matches, model)
         sentence = evidence_sentence(source, focus)
         if sentence:
             candidate.reason = f"同课原评 · 「{sentence}」"
@@ -94,22 +96,19 @@ def set_pick(store: Store, term: Term, pick: Pick, enabled: bool):
     store.put_profile(person, checks)
 
 
-def summary_key(row: Section, focus: str, items):
-    fields = [row.code, row.name, row.teacher, focus]
-    for item in items:
-        fields.extend([str(item.id), item.relation])
-        for review in item.reviews:
-            fields.extend([str(review.id), review.text])
-    return sha256("\n".join(fields).encode()).hexdigest()
+def summary_key(row: Section, focus: str, items, model=DEFAULT_MODEL):
+    chosen = [(source.id, source.relation, r.id, r.text) for source, r in review_evidence(items)]
+    fields = ["reviews-v2", model, row.code, row.name, row.teacher, focus, chosen]
+    return sha256(json.dumps(fields, ensure_ascii=False).encode()).hexdigest()
 
 
-def detail(store: Store, term: Term, pick: Pick):
+def detail(store: Store, term: Term, pick: Pick, model=DEFAULT_MODEL):
     row = get_section(store, term, pick)
     person = store.profile(term)
     options = relevant(row, store.listings(row.teacher))
     focus = person.focus_for(pick.kind)
     info = digest(options, focus)
-    key = summary_key(row, focus, options)
+    key = summary_key(row, focus, options, model)
     cached = store.summary(key)
     if cached and info.known >= 3:
         info.summary = cached.points
