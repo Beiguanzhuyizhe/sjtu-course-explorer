@@ -84,3 +84,46 @@ def test_file_formats(ext, monkeypatch):
     else:
         data = "\n".join(("\t" if ext == "tsv" else ",").join(row) for row in rows).encode()
     assert len(read_export(data, "table." + ext, TERM, "general").rows) == 2
+
+
+def test_changed_workspace_rejects_stale_export_and_plan(tmp_path):
+    app = create_app(tmp_path, tmp_path / "empty")
+    store = app.state.store
+
+    async def run():
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1",
+            headers={"X-Course-Tide": "local"},
+        ) as http:
+            response = await http.post(ENDPOINT, content=f"{HEAD}\n{A}\n{B}".encode())
+            version = response.json()["version"]
+            store.put_profile(store.profile(TERM))
+            assert (
+                await http.post(f"/api/export?term={TERM}&kind=general", json={"version": version})
+            ).status_code == 409
+            assert (
+                await http.post(
+                    f"/api/plan?term={TERM}",
+                    json={
+                        "version": version,
+                        "enabled": False,
+                        "kind": "general",
+                        "section": "old",
+                    },
+                )
+            ).status_code == 409
+            scope = f"/api/export?term={TERM}&kind=general"
+            keys = [f"({TERM})-A2-02", f"({TERM})-A1-01"]
+            result = await http.post(
+                scope, json={"sections": [*keys, keys[0]], "version": store.version}
+            )
+            assert result.status_code == 200
+            import csv
+
+            assert [
+                r["教学班名称"]
+                for r in csv.DictReader(io.StringIO(result.content.decode("utf-8-sig")))
+            ] == keys
+
+    asyncio.run(run())

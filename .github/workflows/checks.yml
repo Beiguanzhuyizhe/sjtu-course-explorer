@@ -1,0 +1,50 @@
+name: Course Tide checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      COURSE_BROWSER: msedge
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: python -m pip install uv==0.13.4
+      - run: uv sync --locked --python 3.12
+      - run: uv run --locked ruff check explorer tools tests
+      - run: uv run --locked ruff format --check explorer tools tests
+      - run: uv run --locked pytest -q
+      - run: npm.cmd --prefix frontend ci
+      - run: npm.cmd --prefix frontend run check
+      - run: npm.cmd --prefix frontend test
+      - run: npm.cmd --prefix frontend run build
+      - name: Exercise source website and synthetic browser adapters
+        env:
+          COURSE_TIDE_BROWSER_TESTS: "1"
+        run: uv run --locked pytest -q -rs
+      - name: Build and check Windows archive
+        run: uv run --locked python -m tools.build_windows --target check --built-ui
+      - name: Exercise the extracted desktop app
+        env:
+          COURSE_TIDE_BROWSER_TESTS: "1"
+        run: |
+          $files = @(Get-ChildItem -LiteralPath release/check -Filter "*.zip")
+          if ($files.Count -ne 1) { throw 'Expected exactly one archive' }
+          $env:COURSE_TIDE_ZIP = $files[0].FullName
+          $digest = (Get-Content -LiteralPath ($env:COURSE_TIDE_ZIP -replace '\.zip$', '.sha256')).Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $env:COURSE_TIDE_ZIP -Algorithm SHA256).Hash -ne $digest) { throw 'Archive checksum mismatch' }
+          uv run --locked pytest -q -rs tests/test_website.py

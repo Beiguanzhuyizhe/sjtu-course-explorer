@@ -100,6 +100,9 @@ def verify(folder: Path):
     internal = folder / "_internal"
     for item in [
         folder / f"{APP}.exe",
+        folder / "THIRD_PARTY_NOTICES.txt",
+        folder / "LICENSE.txt",
+        folder / "使用说明.txt",
         internal / "ui" / "index.html",
         internal / "playwright" / "driver" / "node.exe",
         internal / "playwright" / "driver" / "package" / "cli.js",
@@ -185,6 +188,10 @@ def main():
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf8"))["project"][
         "version"
     ]
+    for manifest in ("package.json", "package-lock.json"):
+        frontend = json.loads((WEB / manifest).read_text(encoding="utf8"))
+        if frontend["version"] != version:
+            raise SystemExit(f"前端 {manifest} 与 Python 版本不一致")
     command = [
         sys.executable,
         "-m",

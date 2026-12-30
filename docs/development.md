@@ -1,6 +1,6 @@
 # 在本机开发课海
 
-后端使用 Python 3.12、FastAPI、Playwright 和 SQLite，网页使用 React、TypeScript 和 Vite。开发环境使用 uv 和 Node.js 22.12 以上。首次安装需要下载依赖，运行发布包无需开发环境。
+后端使用 Python 3.12、FastAPI、Playwright 和 SQLite，网页使用 React、TypeScript 和 Vite。开发环境使用 uv 和 Node.js 24（前端纯函数测试使用 Node 内置测试器与 TypeScript 类型擦除）。首次安装需要下载依赖，运行发布包无需开发环境。
 
 ## 从源码启动
 
@@ -50,7 +50,10 @@ uv run --locked python -m explorer
 | `explorer/domain/` | 学期与教学班模型、排课冲突、历史余量、兴趣匹配和点评证据 |
 | `explorer/services/` | 查询进度、取消与续查、学期对照、个人试排、摘要和导出 |
 | `explorer/storage/store.py` | 每个工作区独立的 SQLite 文档存储，按学期和课程类型区分 |
-| `frontend/src/` | 页面、组件、布局、交互状态、筛选、API 客户端和视图类型 |
+| `frontend/src/app/` | 导航和滚动恢复、会话轮询、界面通知与应用装配 |
+| `frontend/src/shared/` | 数据类型、客户端、日历与筛选纯函数、上下文契约 |
+| `frontend/src/pages/`、`components/` | 业务页面、表单和展示组件 |
+| `frontend/tests/`、`tests/fixtures/` | Node 单测与两端共用的合成案例 |
 | `tests/` | 使用合成记录的领域测试、接口测试、模拟网站和端到端浏览器验证 |
 | `tools/` | Windows 图标和发行包构建、资源检查及校验和 |
 
@@ -62,6 +65,7 @@ uv run --locked python -m explorer
 uv run --locked ruff check explorer tools tests
 uv run --locked ruff format --check explorer tools tests
 npm.cmd --prefix frontend run check
+npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 uv run --locked pytest -q
 ```
@@ -72,6 +76,15 @@ uv run --locked pytest -q
 $env:COURSE_TIDE_BROWSER_TESTS = "1"
 uv run --locked pytest -q
 ```
+
+### 改动如何验收
+
+- `tests/fixtures/contracts.json` 固定 19 个本机路由和导出 32 列的顺序。`seats.json` 同时供 Python 和 Node 使用。新增余量案例时用同一份数据检查计算与展示。
+- `POST /api/import?preview=true` 接受原导入参数与文件，返回新旧规模、将移除班号、警告、受影响试排、是否需要确认及 `token`。确认时重传相同内容，在查询参数里提供 `confirmation`。文件、学期、类别、作用范围或工作区版本发生变化后，应重新预览。完整且无需确认的旧请求仍可直接导入。
+- `GET /api/state` 的 `version` 可用于试排和导出请求。检测到旧版数据返回 409，刷新后再操作。`generation` 标识工作区，`job.revision` 只用于反馈任务进度。取消后，续查只跳过已经成功核对过的签名。
+- `documents` 仍使用版本 1。旧试排第一次遇到目录替换时，从旧行建立参照。另存的同学期 `plan-checks` 与相关变更一起提交。旧版能读取原有字段，但不会识别待确认语义。切换版本前先退出程序，复制整个工作区留作备份，避免两个版本交替写入。
+- 工作流在 Windows 上执行源码测试与 ZIP 旅程，不上传包或自动发布。浏览器用例包含真实的网页操作，校方页面与社区输入使用合成数据，PDF 取消预览用例模拟解析结果。XLS 适配器单测替换工作簿读取器，XLSX 在内存中生成实际工作簿。
+- 如需核对站点变动，使用本人正常打开的页面逐班比较同一时刻的明示余量、已选人数、容量和个人资格。记录字段差异即可，不保存个人响应或把账号数据带入测试。
 
 ## 生成并验证 Windows 版
 

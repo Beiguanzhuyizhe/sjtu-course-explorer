@@ -41,7 +41,7 @@ def server_command(tmp_path: Path):
     return [str(dest / "CourseTide" / "CourseTide.exe")]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def localhost(tmp_path_factory):
     root = tmp_path_factory.mktemp("ui")
     workspace = root / "临时用户"
@@ -74,7 +74,7 @@ def localhost(tmp_path_factory):
                 server.wait(timeout=12)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def browser_ctx(localhost):
     with sync_playwright() as driver:
         for channel in channels():
@@ -297,4 +297,61 @@ def test_ui_journey(browser_ctx, localhost):
     assert not state["profile"]["schedule"]["entries"] and not state["tables"]
     assert not errors, errors
     second.close()
+    pg.close()
+
+
+def test_changed_plan_and_import_preview(browser_ctx):
+    pg = browser_ctx.new_page()
+    pg.goto("/#home?term=" + TERM)
+    import_tables(pg, "elective")
+    button(pg, "加入试排 机器人实验").click()
+    expect(button(pg, "移出试排 机器人实验")).to_be_visible()
+    rows = catalog(TERM, "elective").decode().splitlines()
+    rows[2] = rows[2].replace("甲老师", "乙老师")
+    rows[3] = rows[3].replace("课例00", "")
+
+    def preview():
+        navigate(pg, "sources")
+        button(pg, "导入教务导出文件").click()
+        dialog = pg.get_by_role("dialog")
+        dialog.locator("input[type=file]").set_input_files(
+            {"name": "changed.csv", "mimeType": "text/csv", "buffer": "\n".join(rows).encode()}
+        )
+        button(dialog, "导入").click()
+        expect(dialog).to_contain_text("原有 28 个班，导入后 27 个班")
+        expect(dialog).to_contain_text("试排受影响")
+        return dialog
+
+    def state():
+        return pg.request.get("/api/state?term=" + TERM, headers=HEADERS).json()
+
+    dialog = preview()
+    verify_width(pg)
+    button(dialog, "关闭").click()
+    assert state()["tables"]["elective"]["count"] == 28
+    assert state()["plans"][0]["teacher"] == "甲老师"
+    pg.set_viewport_size({"width": 1366, "height": 820})
+    dialog = preview()
+    button(dialog, "确认替换").click()
+    expect(dialog).not_to_be_visible()
+    assert not state()["plans"] and state()["pending"][0]["reason"] == "教师有变化"
+    navigate(pg, "schedule")
+    button(pg, "确认新安排").click()
+    expect(button(pg, "移出 机器人实验")).to_be_visible()
+    assert state()["plans"][0]["teacher"] == "乙老师"
+    pg.route(
+        "**/api/schedule/pdf",
+        lambda r: r.fulfill(
+            json={
+                "term": TERM,
+                "entries": [{"name": "示例", "day": 1, "start": 1, "end": 2, "weeks": [1]}],
+                "warnings": [],
+            }
+        ),
+    )
+    pg.locator("input[type=file]").set_input_files(
+        {"name": "demo.pdf", "mimeType": "application/pdf", "buffer": b"fixture"}
+    )
+    button(pg, "取消预览").click()
+    assert not state()["profile"]["schedule"]["entries"]
     pg.close()
