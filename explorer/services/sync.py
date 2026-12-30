@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from contextlib import suppress
 from typing import Literal
 
@@ -14,7 +15,7 @@ from ..connectors.school import SourceError
 from ..connectors.session import reader
 from ..domain.model import Kind, Record, Section, Term, now
 from ..domain.reviews import relevant
-from ..storage.store import SearchStatus, Store
+from ..storage.store import Pair, SearchStatus, Store
 from .catalog import signature
 from .connection import Connection
 from .rosters import refresh_catalogs, update_opened
@@ -33,6 +34,16 @@ class Job(Record):
     warnings: list[str] = Field(default_factory=list)
     error: str = ""
     revision: int = 0
+
+    def finish(self, *, cancelled: bool = False):
+        if not self.running:
+            return
+        if self.error:
+            self.message = "查询未完成"
+        elif cancelled:
+            self.message = "已停止查询，已完成的数据仍保留。"
+        self.running = False
+        self.revision += 1
 
 
 class Sync:
@@ -53,7 +64,7 @@ class Sync:
     def start(self, req: Request):
         if self.job.running or self.review_lock.locked():
             raise ValueError("已有查询在进行中。")
-        req.kinds = list(dict.fromkeys(req.kinds))
+        req = req.model_copy(update={"kinds": list(dict.fromkeys(req.kinds))})
         self.connection.require(
             school=req.mode in ("all", "numbers", "visible"),
             community=req.mode in ("resume", "ratings"),
@@ -64,11 +75,13 @@ class Sync:
         self.task = asyncio.create_task(self.run(req))
 
     async def cancel(self):
-        if self.task and not self.task.done():
-            self.task.cancel()
+        task, job = self.task, self.job
+        if task and not task.done():
+            task.cancel()
             with suppress(asyncio.CancelledError):
-                await self.task
-        self.job.running = False
+                await task
+        # Cancelling a task before its first step skips the coroutine's finally.
+        job.finish(cancelled=True)
 
     async def run(self, req: Request):
         try:
@@ -94,7 +107,7 @@ class Sync:
                     self.warn("尚未登录选课社区，可在连接后单独更新评分。")
             self.job.message = "查询完成"
         except asyncio.CancelledError:
-            self.job.message = "已停止查询，已完成的数据仍保留。"
+            self.job.finish(cancelled=True)
             raise
         except (SourceError, ValueError, RuntimeError) as exc:
             self.job.error = (
@@ -104,13 +117,10 @@ class Sync:
             )
         except Error:
             self.job.error = "站点未能响应，请检查登录窗口并重试。"
-        except (OSError, LookupError, TypeError):
+        except (OSError, LookupError, TypeError, sqlite3.Error):
             self.job.error = "本次查询未完成，保留了已核对的记录。"
         finally:
-            if self.job.error:
-                self.job.message = "查询未完成"
-            self.job.running = False
-            self.job.revision += 1
+            self.job.finish()
 
     async def ratings(self, req: Request):
         ctx = self.connection.require(community=True)
@@ -122,42 +132,52 @@ class Sync:
                 if not pair:
                     self.warn("请先获取该学期的开课表。")
                     continue
-                status = pair.rating_status if req.mode == "resume" else SearchStatus()
-                checked = set(status.results)
-                rows = {signature(x): x for x in pair.current.rows if x.teacher}
-                try:
-                    for i, (key, row) in enumerate(rows.items(), 1):
-                        if key in checked:
-                            continue
-                        self.connection.require(community=True)
-                        await self.message(f"核对社区评分 {i} / {len(rows)}　{row.name}")
-                        async with self.review_lock:
-                            items = await client.match(row)
-                            self.connection.require(community=True)
-                            for item in items:
-                                old = saved.get(item.id)
-                                if (
-                                    old
-                                    and not item.reviews
-                                    and old.count <= item.count
-                                    and (item.title, item.teacher) == (old.title, old.teacher)
-                                ):
-                                    item.reviews = old.reviews
-                            self.store.save_listings(items)
-                        checked.add(key)
-                        if i % 5 == 0:
-                            status.results = list(checked)
-                            status.observed = now()
-                            pair.rating_status = status
-                            self.store.put_pair(pair)
-                            self.job.revision += 1
-                finally:
-                    status.results = list(checked)
-                    status.complete = bool(rows) and set(rows).issubset(checked)
-                    status.observed = now()
-                    pair.rating_status = status
-                    self.store.put_pair(pair)
-                    self.job.revision += 1
+                await self._rate_pair(client, pair, saved, resume=req.mode == "resume")
+
+    async def _rate_pair(self, client: Community, pair: Pair, saved: dict, *, resume: bool):
+        rows = {signature(r): r for r in pair.current.rows if r.teacher}
+        checked = set(pair.rating_status.results).intersection(rows) if resume else set()
+        last_saved = None
+
+        def checkpoint():
+            nonlocal last_saved
+            if last_saved == len(checked):
+                return
+            pair.rating_status = SearchStatus(
+                results=sorted(checked), complete=bool(rows) and len(checked) == len(rows)
+            )
+            self.store.put_pair(pair)
+            self.job.revision += 1
+            last_saved = len(checked)
+
+        try:
+            for i, (key, row) in enumerate(rows.items(), 1):
+                if key in checked:
+                    continue
+                await self.message(f"核对社区评分 {i} / {len(rows)}　{row.name}")
+                await self._match(client, row, saved)
+                checked.add(key)
+                if i % 5 == 0:
+                    checkpoint()
+        finally:
+            checkpoint()
+
+    async def _match(self, client: Community, row: Section, saved: dict):
+        self.connection.require(community=True)
+        async with self.review_lock:
+            items = await client.match(row)
+            self.connection.require(community=True)
+            for item in items:
+                old = saved.get(item.id)
+                if (
+                    old
+                    and not item.reviews
+                    and old.count <= item.count
+                    and (item.title, item.teacher) == (old.title, old.teacher)
+                ):
+                    item.reviews = old.reviews
+                saved[item.id] = item
+            self.store.save_listings(items)
 
     async def read_reviews(self, row: Section, force: bool = False):
         if not row.teacher:

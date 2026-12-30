@@ -301,3 +301,51 @@ def test_cancel_resume_and_retain_details_on_error(setup, monkeypatch):
         assert not store.listings("甲老师")
 
     asyncio.run(run())
+
+
+def test_cancel_before_task_starts_is_terminal_and_idempotent(setup):
+    school, _, sync = setup
+
+    async def run():
+        sync.start(jobs.Request(term=TERM, kinds=[GENERAL], mode="numbers"))
+        await sync.cancel()
+        assert not sync.job.running and "已停止" in sync.job.message
+        assert sync.job.revision == 2 and school.calls == []
+        await sync.cancel()
+        assert sync.job.revision == 2
+        await go(sync)
+        done = sync.job.model_copy(deep=True)
+        await sync.cancel()
+        assert sync.job == done and done.message == "查询完成"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("completed", [1, 4, 5, 6])
+def test_resume_after_checkpoint(setup, monkeypatch, completed):
+    school, store, sync = setup
+    school.current = [entry(TERM, f"EX{200 + i}", 10, f"样例{i}") for i in range(7)]
+    seen = []
+
+    async def run():
+        await go(sync, kinds=[ELECTIVE])
+        blocked = asyncio.Event()
+
+        async def match(row):
+            if len(seen) == completed and not blocked.is_set():
+                blocked.set()
+                await asyncio.Event().wait()
+            seen.append(row.code)
+            return []
+
+        monkeypatch.setattr(jobs, "Community", lambda _: SimpleNamespace(match=match))
+        sync.start(jobs.Request(term=TERM, kinds=[ELECTIVE], mode="ratings"))
+        await asyncio.wait_for(blocked.wait(), 3)
+        await sync.cancel()
+        saved = store.pair(TERM, ELECTIVE).rating_status
+        assert len(saved.results) == completed and not saved.complete
+        await go(sync, "resume", [ELECTIVE])
+        assert len(set(seen)) == len(seen) == 7
+        assert store.pair(TERM, ELECTIVE).rating_status.complete
+
+    asyncio.run(run())
