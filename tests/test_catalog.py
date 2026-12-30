@@ -56,3 +56,14 @@ def test_file_import():
     row = read_export(data.encode("gb18030"), "a.csv", "2026-2027-2", "elective").rows[0]
     assert row.section == "(2026-2027-2)-A001-02" and row.remaining == 1 and row.capacity == 36
     assert row.time_uncertain
+
+
+def test_excluded_and_unknown_categories_are_distinct():
+    result = read_catalog(
+        [record(课程性质="公共选修课"), record(课程性质="必修课"), record()],
+        "2026-2027-2",
+        "elective",
+        "synthetic",
+    )
+    assert result.complete
+    assert result.warnings == ["未纳入其他类型 1 行", "未能识别类别 1 行"]

@@ -79,7 +79,7 @@ uv run --locked pytest -q
 
 ### 改动如何验收
 
-- `tests/fixtures/contracts.json` 固定 19 个本机路由和导出 32 列的顺序。`seats.json` 同时供 Python 和 Node 使用。新增余量案例时用同一份数据检查计算与展示。
+- `tests/fixtures/contracts.json` 固定 [19 个本机路由](api-examples.md)和导出 32 列的顺序。`seats.json` 同时供 Python 和 Node 使用。新增余量案例时用同一份数据检查计算与展示。
 - `POST /api/import?preview=true` 接受原导入参数与文件，返回新旧规模、将移除班号、警告、受影响试排、是否需要确认及 `token`。确认时重传相同内容，在查询参数里提供 `confirmation`。文件、学期、类别、作用范围或工作区版本发生变化后，应重新预览。完整且无需确认的旧请求仍可直接导入。
 - `GET /api/state` 的 `version` 可用于试排和导出请求。检测到旧版数据返回 409，刷新后再操作。`generation` 标识工作区，`job.revision` 只用于反馈任务进度。取消后，续查只跳过已经成功核对过的签名。
 - `documents` 仍使用版本 1。旧试排第一次遇到目录替换时，从旧行建立参照。另存的同学期 `plan-checks` 与相关变更一起提交。旧版能读取原有字段，但不会识别待确认语义。切换版本前先退出程序，复制整个工作区留作备份，避免两个版本交替写入。

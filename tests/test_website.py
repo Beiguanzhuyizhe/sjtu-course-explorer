@@ -355,3 +355,36 @@ def test_changed_plan_and_import_preview(browser_ctx):
     button(pg, "取消预览").click()
     assert not state()["profile"]["schedule"]["entries"]
     pg.close()
+
+
+def test_close_pending_preview_then_reload_changed_workspace(browser_ctx):
+    pg = browser_ctx.new_page()
+    pg.goto("/#home?term=" + TERM)
+    navigate(pg, "sources")
+    button(pg, "导入教务导出文件").click()
+    dialog = pg.get_by_role("dialog")
+    dialog.locator("input[type=file]").set_input_files(
+        {"name": "demo.csv", "mimeType": "text/csv", "buffer": catalog(TERM, "elective")}
+    )
+    waiting = []
+
+    def delay(route):
+        waiting.append(route)
+
+    pg.route("**/api/import?*", delay)
+    with pg.expect_request("**/api/import?*"):
+        button(dialog, "导入").click()
+    button(dialog, "关闭").click()
+    expect(dialog).not_to_be_visible()
+    assert len(waiting) == 1 and "preview=true" in waiting[0].request.url
+    result = waiting[0].fetch()
+    assert result.ok and not result.json()["confirm"]
+    with pg.expect_response("**/api/import?*"):
+        waiting[0].fulfill(response=result)
+    pg.evaluate("() => new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))")
+    assert len(waiting) == 1
+    assert not pg.request.get("/api/state?term=" + TERM, headers=HEADERS).json()["tables"]
+    assert pg.request.post("/api/reset", headers=HEADERS, data={}).ok
+    pg.evaluate("() => { location.hash='courses?kind=general&term=2026-2027-1' }")
+    expect(button(pg, "连接教务系统")).to_be_visible(timeout=12000)
+    pg.close()

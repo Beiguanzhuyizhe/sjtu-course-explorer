@@ -30,6 +30,8 @@ def test_public_contract(tmp_path):
     }
     contract = fixture("contracts.json")
     assert routes == set(contract["routes"])
+    examples = (Path(__file__).parents[1] / "docs/api-examples.md").read_text(encoding="utf8")
+    assert all(f"| {route} |" in examples for route in routes)
     assert next(csv.reader(io.StringIO(to_csv([]).decode("utf-8-sig")))) == contract["columns"]
 
 
